@@ -2,10 +2,65 @@
 
 Este documento basta para continuar el trabajo en una sesión nueva sin el historial anterior.
 Léelo junto con `CLAUDE.md` (reglas permanentes) y `PROJECT.md` (bitácora detallada por fase).
-Estado: fase 15.2 publicada (fe82cfe / 7692bb7, v12); fase 16 preparada en ramas independientes, sin publicar (v13).
+Estado: fase 16 publicada (def42f0 / d900b25, v13, build eb50795440e698c7); fase 17 preparada en ramas independientes, sin publicar (v14).
 
 
-## Fase 16 — suministros aéreos y recursos (preparada, SIN publicar)
+## Fase 17 — movilidad, combate, animaciones y rendimiento (preparada, SIN publicar)
+
+Base `def42f0` (fase 16 publicada, v13). Ramas: `brothers-royale-phase-17-ready` (desarrollo) y
+`brothers-royale-phase-17-beta-ready` (beta). **Protocolo v14** (locomociones `slide`/`vault` en los 3 bits del
+snapshot, campos nuevos del motor en la corrección, mensajes `inv` y `autoPickup`, objeto `wood` en el suelo).
+- **Deslizamiento** (`SLIDE` en constants, `slideVelocity` en movement, `CharacterBody`): flanco de CROUCH
+  corriendo (≥ 6,15 m/s, en el suelo) → cápsula agachada, impulso 10,5 m/s que decae linealmente a 3,6 m/s en
+  1 s, giro limitado 1,6 rad/s, termina contra una pared (< 1,8 m/s) o en el aire; recuperación 1,2 s. Con SPRINT
+  al acabar se levanta (si cabe) y CROUCH queda bloqueado hasta soltarlo; el cliente apaga el agachado
+  conmutado (teclado G, botón táctil, R3) al volver a correr. Todo en `MotorState` (reconciliación exacta).
+- **Superar obstáculos** (`VAULT`, `tryStartVault`/`stepVault`): flanco de salto en el suelo frente a un borde
+  de 0,42-1,05 m a ≤ 0,75 m; comprueba que no hay nada a 1,17 m, la profundidad (≤ 1,3 m: muro/alféizar; si no,
+  se sube encima), hueco libre al subir, encima y al aterrizar (cápsula de prueba, ignora jugadores). El
+  movimiento usa el controlador de Rapier (no atraviesa nada; si se bloquea, se cancela). No se tocó el mapa.
+- **Indicador de daño** (`damageDirection.ts`, `CombatOverlay.damageFrom`): arco rojo (jugador) o verde
+  (zombi) hacia la procedencia en sectores de 30° respecto a la cámara, máx. 4, 2,2 s con desvanecimiento;
+  tormenta = borde morado sin dirección. Usa solo posiciones que el cliente ya dibuja; nada en el minimapa.
+- **Asistencia de apuntado** (`aimAssist.ts`): solo fricción (sensibilidad ×0,5 como máximo con intensidad 1)
+  cerca de un rival/zombi visible (línea de visión, 60 m, 3ª/1ª persona), recalculada cada 3 frames; solo
+  táctil y mando (nunca ratón); no mueve la mira ni dispara; no toca daño, dispersión ni cajas. Ajustes:
+  intensidad 0-100 % (0 = desactivada, por defecto 50 %). En isométrica no aplica (no hay mirada libre).
+- **Inventario** (`MatchState.applyOp`, `parseInventoryOp`, `ServerWorld.inventoryOp`): mover entre huecos 2-5
+  (la selección sigue al objeto), soltar arma (conserva rareza, cargador y mira), soltar N de munición o de
+  madera (limitado a lo que hay) y «½» rápido. Madera en el suelo = objeto `wood` (malla de munición con tinte
+  marrón); `woodBank` de BuildingState garantiza que no se duplica. UI: arrastrar (umbral 14 px) un hueco a
+  otro o a «Soltar» del panel Mochila (botón en la barra), compacto y junto a la barra.
+- **Recogida automática** (`MatchState.autoCollect`, cada 3 ticks en servidor y offline): munición y madera a
+  ≤ 1,3 m (±1,2 m de altura) con línea de visión; nunca armas, botiquines ni miras; respeta topes; lo que uno
+  suelta no se le recoge solo hasta alejarse 2,5 m. Ajustes → «Recoger munición y madera automáticamente».
+- **Audio**: pasos de jugadores (por distancia recorrida; agachado/deslizando sin pasos), pasos de zombi,
+  aterrizajes, recargas ajenas, golpes a construcciones e impactos por material; panorámica y atenuación
+  existentes; nuevo corte por distancia por tipo y máx. de voces por tipo (pasos 3). Mismo AudioContext.
+- **Recarga** (`reloadPose.ts`): procedural por arma con la duración real (`reloadSeconds` × rareza):
+  cargador (pistola, subfusil, rifle, francotirador + cerrojo) visible en la mano izquierda/vista 1ª persona como
+  cubo del grupo de efectos (0 draw calls nuevas); escopeta cartucho a cartucho y bombeo. Se cancela sola.
+- **Cofres**: la tapa ya se animaba y sincronizaba; ahora rebota y el cofre abierto se ve apagado (tinte).
+  **Suministros**: al abrirse se ensanchan y hunden 0,45 s antes de desaparecer.
+- **Aterrizaje**: flexión de rodillas/cadera (sin escalar la malla); paracaídas (≤ 6,4 m/s) suave, salto/caída
+  más marcado (máx. 0,2 m). Sin daño por caída nuevo; protección de aterrizaje intacta.
+- **Impactos** (`impactMaterial.ts`, `CombatFx.materialImpact`): madera/piedra/tierra/metal con 2-3 partículas
+  en parábola del mismo grupo (máx. 96 instancias), sin físicas, luces ni sombras.
+- **Diagnóstico**: FPS actual, medio y 1 % low (600 frames), ms por frame, peor, CPU, GPU «n/d» (sin medición
+  fiable en Safari), draw calls, triángulos, pixel ratio, calidad elegida/efectiva, animados, zombis, build.
+- **Optimización (auditoría)**: ya existían instancing, LOD aéreo, animación omitida fuera de cámara/lejos,
+  IA de zombis espaciada, minimapa a 5 Hz, precompilación y sin sombras (no se repitió). Nuevo: tamaño del
+  lienzo guardado (antes 2 `getBoundingClientRect` por frame tras escribir el HUD = diseño síncrono), etiquetas
+  sin reescribir estilos iguales, sin `Object.values` por frame. Todo lo nuevo reutiliza mallas existentes
+  (0 draw calls añadidas). No se afirma 60 FPS estables: falta medir en iPhone.
+- Validación: 507 pruebas OK (+ `tests/phase17.test.ts`, 19), capturas de poses (deslizamiento, superación,
+  agachado, recarga, aterrizaje) y de la mochila en partida offline (arrastre y «½» comprobados).
+- `jugar/` = build **`6a2a859fdf464d22`** (v14). Publicar (con autorización y 0 salas en Render): push de
+  `brothers-royale-phase-17-ready` a `brothers-royale-phase-3.1`, esperar `/health` con `protocol: 14`, luego
+  `brothers-royale-phase-17-beta-ready` a `brothers-royale-beta-pages`. Los clientes v13 se actualizan solos en el
+  lobby (PWA 15.2+). Pendiente de prueba física: tacto de deslizamiento/superación, asistencia y FPS en iPhone.
+
+## Fase 16 — suministros aéreos y recursos (PUBLICADA: def42f0 / d900b25)
 
 Base `fe82cfe` (15.2 publicada). Ramas: `brothers-royale-phase-16-ready` y `brothers-royale-phase-16-beta-ready`.
 **Protocolo v13** (`RoundSnapshot.drops`, `PlaneRoute.supply`).

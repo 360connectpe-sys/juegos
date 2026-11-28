@@ -1,5 +1,10 @@
 # BROTHERS ROYALE — Estado del proyecto
 
+## Fase 17 (preparada, protocolo v14)
+Deslizamiento, superación de obstáculos, indicador de daño, asistencia de apuntado, mochila (mover/soltar),
+recogida automática, audio posicional ampliado, recargas, aterrizajes, cofres, impactos por material y
+diagnóstico ampliado. Detalle en `PROJECT_CONTEXT.md` (sección Fase 17). 507 pruebas.
+
 ## Estado actual (fase 9 cerrada + corrección móvil)
 Fases 1–9 hechas. Lobby con anfitrión y Listo, doce polos cosméticos, salas privadas/públicas y
 estadísticas finales autoritativas. **392 pruebas** en 46 archivos. Contexto completo para retomar: `PROJECT_CONTEXT.md`.
