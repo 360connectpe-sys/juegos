@@ -18,7 +18,26 @@ import { ContextLossMonitor, type ContextStatus } from './ContextLossMonitor';
 import { IsometricCamera } from './IsometricCamera';
 import { PerformanceGovernor, type QualitySettings } from './quality';
 
+/**
+ * Fase 17: FPS medio y «1 % low» (FPS del 1 % de frames más lentos) de los últimos `count` frames.
+ * Pura; se calcula solo al pedirla (panel de diagnóstico a 2 Hz), nunca por frame.
+ */
+export function frameStats(times: ArrayLike<number>, count: number): { avgFps: number; low1Fps: number } {
+  const n = Math.min(count, times.length);
+  if (n <= 0) return { avgFps: 0, low1Fps: 0 };
+  const a = Array.from({ length: n }, (_, i) => times[i]!);
+  const sum = a.reduce((x, y) => x + y, 0);
+  a.sort((x, y) => y - x);
+  const k = Math.max(1, Math.floor(n / 100));
+  let worst = 0;
+  for (let i = 0; i < k; i++) worst += a[i]!;
+  return { avgFps: sum > 0 ? n / sum : 0, low1Fps: worst > 0 ? k / worst : 0 };
+}
+
 export interface FrameInfo {
+  /** Fase 17: medias de los últimos ~10 s (600 frames). */
+  avgFps: number;
+  low1Fps: number;
   fps: number;
   /** Duración media y peor frame (ms) en la última ventana de medida. */
   frameMs: number;
@@ -63,6 +82,9 @@ export class Engine {
   private cpuAccum = 0;
   private fps = 0;
   private frameMs = 0;
+  private readonly frameTimes = new Float32Array(600);
+  private ftIdx = 0;
+  private ftCount = 0;
   private worstMs = 0;
   private worstAccum = 0;
   private cpuMs = 0;
@@ -141,7 +163,10 @@ export class Engine {
 
   frameInfo(): FrameInfo {
     const info = this.renderer.info.render;
+    const st = frameStats(this.frameTimes, this.ftCount);
     return {
+      avgFps: st.avgFps,
+      low1Fps: st.low1Fps,
       fps: this.fps,
       frameMs: this.frameMs,
       worstMs: this.worstMs,
@@ -162,6 +187,7 @@ export class Engine {
 
     this.fpsAccum += dt;
     this.fpsFrames++;
+    if (dt > 0 && dt < 1) { this.frameTimes[this.ftIdx] = dt; this.ftIdx = (this.ftIdx + 1) % this.frameTimes.length; this.ftCount = Math.min(this.ftCount + 1, this.frameTimes.length); }
     this.worstAccum = Math.max(this.worstAccum, dt);
 
     // La simulación sigue aunque no haya contexto (la partida en línea no se corta).
@@ -208,9 +234,16 @@ export class Engine {
     this.onContextChange?.(s);
   }
 
+  /**
+   * Fase 17: tamaño CSS del lienzo, guardado al redimensionar. Leerlo por frame con
+   * getBoundingClientRect forzaba un cálculo de diseño síncrono tras escribir en el HUD.
+   */
+  readonly viewSize = { width: 1, height: 1 };
+
   private resize(): void {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
+    this.viewSize.width = w; this.viewSize.height = h;
     this.renderer.setSize(w, h, false);
     this.iso.resize(w / h);
     this.onResize?.(w / h);

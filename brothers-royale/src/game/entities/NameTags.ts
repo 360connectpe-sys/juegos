@@ -6,6 +6,8 @@ export class NameTags {
   private readonly labels=new Map<string,HTMLSpanElement>();
   private readonly seen=new Set<string>();
   private readonly visible=new Map<string,boolean>();
+  /** Fase 17: última posición escrita (px enteros) para no reescribir estilos iguales cada frame. */
+  private readonly lastPx=new Map<string,number>();
   private readonly point=new Vector3();
   private readonly from=new Vector3();
   private timer=0;
@@ -23,10 +25,14 @@ export class NameTags {
         this.from.copy(this.point).setZ(-1).unproject(camera);
         this.visible.set(p.id,los(this.from,{x:p.position.x,y:p.position.y+2.1,z:p.position.z}));
       }
-      label.hidden=!inside||!this.visible.get(p.id);
-      if(!label.hidden)label.style.transform=`translate(${(this.point.x*.5+.5)*width}px,${(-this.point.y*.5+.5)*height}px) translate(-50%,-100%)`;
+      const hide=!inside||!this.visible.get(p.id);
+      if(label.hidden!==hide)label.hidden=hide;
+      if(!hide){
+        const x=Math.round((this.point.x*.5+.5)*width),y=Math.round((-this.point.y*.5+.5)*height),key=x*65536+y;
+        if(this.lastPx.get(p.id)!==key){this.lastPx.set(p.id,key);label.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`;}
+      }
     }
-    for(const[id,label]of this.labels)if(!seen.has(id)){label.remove();this.labels.delete(id);this.visible.delete(id);}
+    for(const[id,label]of this.labels)if(!seen.has(id)){label.remove();this.labels.delete(id);this.visible.delete(id);this.lastPx.delete(id);}
   }
   dispose():void{this.root.remove();this.labels.clear();this.visible.clear();}
 }
