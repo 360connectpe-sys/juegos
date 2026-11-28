@@ -1,6 +1,10 @@
 import { StructureHealth } from './StructureHealth';
 import { type Camera, Vector3 } from 'three';
 import type { Vec3 } from '@shared/types';
+import { DAMAGE_DIR, damageScreenAngle, type DamageSource } from './damageDirection';
+
+/** Fase 17: arco de procedencia del daño (fuente fija en el mundo; se reorienta con la cámara). */
+interface DirMarker { el: HTMLDivElement; x: number; z: number; t: number; live: boolean; kind: DamageSource }
 
 /**
  * Capa DOM del combate (sin React por frame): mira, marcador de acierto,
@@ -36,6 +40,10 @@ export class CombatOverlay {
   private readonly barFill: HTMLDivElement;
   private readonly barAt = new Vector3();
   private barOn = false;
+  private readonly dirs: DirMarker[] = [];
+  private readonly stormEdge: HTMLDivElement;
+  private stormT = 0;
+  private dirLive = 0;
 
   constructor(doc: Document = document) {
     this.root = doc.createElement('div');
@@ -64,7 +72,16 @@ export class CombatOverlay {
     this.scope.style.display='none';
     this.scope.innerHTML='<div class="optic__lens"><svg viewBox="0 0 100 100"><path d="M0 50h43m14 0h43M50 0v43m0 14v43M40 60h20M44 70h12M47 80h6"/><circle cx="50" cy="50" r="1"/></svg><span class="optic__label"></span></div>';
     this.root.append(this.scope);
-    this.root.append(this.hurt, this.crosshair, this.hitmarker, this.bar);
+    this.stormEdge = doc.createElement('div');
+    this.stormEdge.className = 'dmgdir-storm';
+    this.root.append(this.hurt, this.stormEdge, this.crosshair, this.hitmarker, this.bar);
+    for (let i = 0; i < DAMAGE_DIR.max; i++) {
+      const el = doc.createElement('div');
+      el.className = 'dmgdir';
+      el.style.display = 'none';
+      this.root.append(el);
+      this.dirs.push({ el, x: 0, z: 0, t: 0, live: false, kind: 'enemy' });
+    }
     for (let i = 0; i < CombatOverlay.MAX_MARKERS; i++) {
       const el = doc.createElement('span');
       el.className = 'dmg';
@@ -103,6 +120,21 @@ export class CombatOverlay {
     this.barFill.style.width = `${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`;
   }
 
+  /**
+   * Fase 17: daño recibido desde (x, z). La tormenta no tiene dirección: borde morado.
+   * Un golpe del mismo tipo desde un sector parecido renueva el indicador existente.
+   */
+  damageFrom(kind: DamageSource, x = 0, z = 0): void {
+    if (kind === 'storm') { this.stormT = DAMAGE_DIR.life * 0.6; return; }
+    let slot: DirMarker | null = null;
+    for (const d of this.dirs) if (d.live && d.kind === kind && Math.hypot(d.x - x, d.z - z) < 3) { slot = d; break; }
+    if (!slot) slot = this.dirs.find((d) => !d.live) ?? this.dirs.reduce((a, b) => (a.t > b.t ? a : b));
+    if (!slot.live) this.dirLive++;
+    slot.x = x; slot.z = z; slot.t = 0; slot.live = true; slot.kind = kind;
+    slot.el.className = `dmgdir dmgdir--${kind}`;
+    slot.el.style.display = '';
+  }
+
   hurtFlash(): void {
     this.hurtT = 0.45;
   }
@@ -115,7 +147,33 @@ export class CombatOverlay {
     this.scopeZoom=zoom; this.scope.style.display=zoom?'':'none'; this.scope.dataset.zoom=String(zoom);
     this.scope.querySelector('.optic__label')!.textContent=zoom ? `x${zoom}` : '';
   }
+  /** Actualiza los indicadores de procedencia (solo si hay alguno activo). */
+  private frameDirections(dt: number, me: { x: number; z: number } | null, fwdX: number, fwdZ: number): void {
+    if (this.stormT > 0 || this.stormEdge.style.opacity !== '0') {
+      this.stormT = Math.max(0, this.stormT - dt);
+      this.stormEdge.style.opacity = this.stormT > 0 ? (Math.min(1, this.stormT * 1.5) * 0.85).toFixed(2) : '0';
+    }
+    if (this.dirLive === 0) return;
+    for (const d of this.dirs) {
+      if (!d.live) continue;
+      d.t += dt;
+      const a = me ? damageScreenAngle(me.x, me.z, d.x, d.z, fwdX, fwdZ) : null;
+      if (d.t >= DAMAGE_DIR.life || a === null) { d.live = false; this.dirLive--; d.el.style.display = 'none'; continue; }
+      d.el.style.transform = `translate(-50%, -50%) rotate(${a.toFixed(3)}rad) translateY(calc(-1 * var(--dmgdir-r, 22vmin)))`;
+      d.el.style.opacity = Math.min(1, (DAMAGE_DIR.life - d.t) * 1.2).toFixed(2);
+    }
+  }
+
+  /** Fase 17: posición propia y dirección de la cámara (para orientar los indicadores). */
+  setViewer(me: { x: number; z: number } | null, fwdX: number, fwdZ: number): void {
+    this.viewer = me; this.fwdX = fwdX; this.fwdZ = fwdZ;
+  }
+  private viewer: { x: number; z: number } | null = null;
+  private fwdX = 0;
+  private fwdZ = -1;
+
   frame(camera: Camera, width: number, height: number, dt: number, crosshairPx: number): void {
+    this.frameDirections(dt, this.viewer, this.fwdX, this.fwdZ);
     this.crosshair.style.display = crosshairPx > 0 && !this.scopeZoom ? '' : 'none';
     if (crosshairPx > 0) this.crosshair.style.setProperty('--gap', `${Math.min(80, crosshairPx).toFixed(1)}px`);
     this.hitT = Math.max(0, this.hitT - dt);

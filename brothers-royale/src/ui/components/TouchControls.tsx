@@ -62,6 +62,7 @@ export function TouchControls({ touch, layout = defaultHudLayout(), mode = 'isom
   const [firing, setFiring] = useState(false);
   const [aimOn, setAimOn] = useState(touch.aiming);
   const [crouchOn, setCrouchOn] = useState(touch.crouching);
+  useEffect(() => { touch.onCrouchChange = setCrouchOn; return () => { touch.onCrouchChange = null; }; }, [touch]);
   const jumpPointer = useRef<number | null>(null);
   const [sprinting, setSprinting] = useState(touch.sprinting);
   const [jumping, setJumping] = useState(false);

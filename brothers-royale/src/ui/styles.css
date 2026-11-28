@@ -742,6 +742,64 @@ kbd {
 .w-inv__slot.is-on {
   border-color: var(--sun);
 }
+/* Fase 17: arrastrar y soltar, mochila compacta. */
+.w-inv__slot.is-drag { opacity: 0.45; }
+.w-inv__btn { touch-action: none; }
+.w-inv__bag { width: 34px; }
+.w-inv-wrap { position: relative; }
+.w-inv__ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: rgb(23 19 63 / 0.8);
+  border: 2px solid var(--sun);
+  pointer-events: none;
+}
+.w-bag {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: min(330px, 70vw);
+  max-height: 56vh;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgb(23 19 63 / 0.9);
+  color: var(--foam);
+  font: 700 0.78rem/1.2 var(--body);
+}
+.w-bag.is-above { top: auto; bottom: calc(100% + 6px); }
+.w-bag__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.w-bag__close { background: none; border: 0; color: inherit; font-size: 1.2rem; padding: 0 6px; }
+.w-bag__row { display: grid; grid-template-columns: 22px 1fr 70px auto auto; gap: 6px; align-items: center; margin: 4px 0; }
+.w-bag__row input { width: 70px; }
+.w-bag__row button, .w-bag__dropheld {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgb(245 247 255 / 0.35);
+  background: rgb(245 247 255 / 0.12);
+  color: inherit;
+  font: inherit;
+}
+.w-bag__row button:disabled { opacity: 0.4; }
+.w-bag__dropheld { width: 100%; margin-top: 4px; }
+.w-bag__empty { margin: 4px 0; opacity: 0.75; }
+.w-bag__zone {
+  margin-top: 6px;
+  padding: 10px;
+  border: 2px dashed rgb(245 247 255 / 0.35);
+  border-radius: 10px;
+  text-align: center;
+  opacity: 0.8;
+}
+.w-bag__zone.is-armed { border-color: var(--coral); opacity: 1; }
 .w-inv__key {
   position: absolute;
   left: 4px;
@@ -1243,6 +1301,25 @@ kbd {
   opacity: 0;
   background: radial-gradient(ellipse at center, transparent 55%, rgb(255 60 70 / 0.55) 100%);
 }
+.dmgdir-storm {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 62%, rgb(150 70 220 / 0.5) 100%);
+}
+/* Fase 17: arco discreto hacia la procedencia del daño (rojo = jugador, verde = zombi). */
+.dmgdir {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16vmin;
+  height: 3.2vmin;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  border-top: 0.9vmin solid rgb(255 50 50 / 0.85);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.dmgdir--zombie { border-top-color: rgb(140 220 70 / 0.85); }
 .crosshair {
   --gap: 8px;
   position: absolute;

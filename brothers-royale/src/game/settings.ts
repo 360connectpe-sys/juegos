@@ -13,11 +13,16 @@ export interface GameSettings {
   /** Sensibilidad mientras se apunta (multiplicador adicional). */
   aimSensitivity: number;
   invertY: boolean;
+  /** Fase 17: asistencia de apuntado (táctil y mando; 0 = desactivada). Nunca con ratón. */
+  aimAssist: number;
+  /** Fase 17: recoger munición y madera al pasar cerca. */
+  autoPickup: boolean;
 }
 
 export const SETTINGS_LIMITS = {
   lookSensitivity: { min: 0.2, max: 3, step: 0.05 },
   aimSensitivity: { min: 0.2, max: 1.5, step: 0.05 },
+  aimAssist: { min: 0, max: 1, step: 0.05 },
 } as const;
 
 export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
@@ -25,6 +30,8 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   lookSensitivity: 1,
   aimSensitivity: 0.7,
   invertY: false,
+  aimAssist: 0.5,
+  autoPickup: true,
 });
 
 export const SETTINGS_KEY = 'br.settings.v1';
@@ -40,6 +47,8 @@ export function parseSettings(raw: unknown): GameSettings {
     lookSensitivity: num(o.lookSensitivity, DEFAULT_SETTINGS.lookSensitivity, SETTINGS_LIMITS.lookSensitivity),
     aimSensitivity: num(o.aimSensitivity, DEFAULT_SETTINGS.aimSensitivity, SETTINGS_LIMITS.aimSensitivity),
     invertY: typeof o.invertY === 'boolean' ? o.invertY : DEFAULT_SETTINGS.invertY,
+    aimAssist: num(o.aimAssist, DEFAULT_SETTINGS.aimAssist, SETTINGS_LIMITS.aimAssist),
+    autoPickup: typeof o.autoPickup === 'boolean' ? o.autoPickup : DEFAULT_SETTINGS.autoPickup,
   };
 }
 

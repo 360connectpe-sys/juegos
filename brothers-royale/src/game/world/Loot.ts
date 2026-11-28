@@ -11,6 +11,8 @@ let lootMaterial: MeshLambertMaterial | null = null;
 const material = () => (lootMaterial ??= new MeshLambertMaterial({ vertexColors: true }));
 
 const LID_OPEN = 1.9; // rad
+const CLOSED_TINT = new Color(1, 1, 1);
+const OPENED_TINT = new Color(0.55, 0.55, 0.58);
 const HINGE = new Vector3(0, CHEST.height * 0.68, -CHEST.depth / 2);
 
 /**
@@ -24,6 +26,8 @@ export class ChestView {
   private readonly base: Matrix4[];
   private readonly angle: number[];
   private readonly target: number[];
+  /** Fase 17: rebote corto de la tapa al abrirse (0 = sin rebote). */
+  private readonly overshoot: number[];
   private readonly m = new Matrix4();
   private readonly hinge = new Matrix4();
   private readonly rot = new Matrix4();
@@ -53,6 +57,8 @@ export class ChestView {
     this.base = chests.map((c) => new Matrix4().compose(new Vector3(c.x, c.y, c.z), new Quaternion().setFromEuler(new Euler(0, c.yaw, 0)), new Vector3(1, 1, 1)));
     this.angle = chests.map(() => 0);
     this.target = chests.map(() => 0);
+    this.overshoot = chests.map(() => 0);
+    chests.forEach((_, i) => { this.body.setColorAt(i, CLOSED_TINT); this.lid.setColorAt(i, CLOSED_TINT); });
     this.hinge.makeTranslation(HINGE.x, HINGE.y, HINGE.z);
     chests.forEach((_, i) => {
       this.body.setMatrixAt(i, this.base[i]!);
@@ -89,6 +95,12 @@ export class ChestView {
   setOpened(id: number, open: boolean, instant = false): void {
     if (id < 0 || id >= this.chests.length) return;
     this.target[id] = open ? LID_OPEN : 0;
+    // Fase 17: un cofre abierto se ve claramente apagado (tinte por instancia, sin material nuevo).
+    const c = open ? OPENED_TINT : CLOSED_TINT;
+    this.body.setColorAt(id, c); this.lid.setColorAt(id, c);
+    if (this.body.instanceColor) this.body.instanceColor.needsUpdate = true;
+    if (this.lid.instanceColor) this.lid.instanceColor.needsUpdate = true;
+    this.overshoot[id] = open && !instant ? 0.0001 : 0;
     if (instant) {
       this.angle[id] = this.target[id]!;
       this.writeLid(id);
@@ -102,6 +114,16 @@ export class ChestView {
     for (let i = 0; i < this.angle.length; i++) {
       const a = this.angle[i]!;
       const t = this.target[i]!;
+      if (a === t && this.overshoot[i]! > 0) {
+        // Rebote: la tapa pasa un poco de su tope y vuelve (0,25 s).
+        const k = (this.overshoot[i]! += dt) / 0.25;
+        this.angle[i] = t + Math.sin(Math.min(1, k) * Math.PI) * 0.22;
+        if (k >= 1) { this.overshoot[i] = 0; this.angle[i] = t; }
+        this.writeLid(i);
+        this.angle[i] = t;
+        changed = true;
+        continue;
+      }
       if (a === t) continue;
       const step = (LID_OPEN / 0.4) * dt;
       this.angle[i] = Math.abs(t - a) <= step ? t : a + Math.sign(t - a) * step;
@@ -114,7 +136,7 @@ export class ChestView {
 
 type Category = 'weapon' | 'ammo' | 'heal' | 'attachment';
 const RARITY_TINT: Record<string, string> = { common: '#c9ced6', rare: '#4d9de0', epic: '#b35cff' };
-const AMMO_TINT: Partial<Record<ItemKind, string>> = { ammo_light: '#f2c94c', ammo_medium: '#6fcf97', ammo_shells: '#eb5757' };
+const AMMO_TINT: Partial<Record<ItemKind, string>> = { ammo_light: '#f2c94c', ammo_medium: '#6fcf97', ammo_shells: '#eb5757', wood: '#9a6a3a' };
 
 export function pickupTint(item: ItemStack): Color {
   if (item.rarity) return new Color(RARITY_TINT[item.rarity] ?? '#ffffff');
@@ -123,7 +145,8 @@ export function pickupTint(item: ItemStack): Color {
 
 const categoryOf = (item: ItemStack): Category => {
   const c = ITEMS[item.kind].category;
-  return c === 'weapon' ? 'weapon' : c === 'ammo' ? 'ammo' : c === 'attachment' ? 'attachment' : 'heal';
+  // Fase 17: la madera soltada reutiliza la malla de munición (tinte marrón): 0 draw calls nuevas.
+  return c === 'weapon' ? 'weapon' : c === 'ammo' || c === 'resource' ? 'ammo' : c === 'attachment' ? 'attachment' : 'heal';
 };
 
 /**

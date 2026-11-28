@@ -114,6 +114,8 @@ export class KeyboardSource implements InputSource {
   /** Fase 15: tecla T = girar la pieza 90° antes de colocarla. */
   buildRotate = false;
   private crouchToggle = false;
+  /** Fase 17: tras deslizar y volver a correr, el agachado conmutado se apaga. */
+  releaseCrouch(): void { this.crouchToggle = false; }
 
   constructor(private readonly target: Window) {
     target.addEventListener('keydown', this.onDown);
@@ -331,6 +333,14 @@ export class TouchSource implements InputSource {
     return this.crouchToggle;
   }
 
+  /** Fase 17: el botón refleja el agachado apagado tras un deslizamiento. */
+  onCrouchChange: ((on: boolean) => void) | null = null;
+  releaseCrouch(): void {
+    if (!this.crouchToggle) return;
+    this.crouchToggle = false;
+    this.onCrouchChange?.(false);
+  }
+
   /** Botones de acción (ataque, apuntar, recarga, interacción, construcción). */
   setAction(bit: number, down: boolean): void {
     if (down) {
@@ -424,6 +434,7 @@ export class GamepadSource implements InputSource {
   private rotateLatch=false;
   buildRotate=false;
   private crouchToggle = false;
+  releaseCrouch(): void { this.crouchToggle = false; }
   /** RB: pasar al hueco siguiente (se cuenta en el flanco). */
   nextSlotPressed = false;
   connected = false;

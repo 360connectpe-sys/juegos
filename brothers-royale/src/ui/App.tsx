@@ -113,6 +113,7 @@ export function App() {
     if (!game || !ready) return;
     game.setCameraMode(settings.perspective);
     game.setLookSettings({ camera: settings.lookSensitivity, aim: settings.aimSensitivity, invertY: settings.invertY });
+    game.setAssists(settings.aimAssist, settings.autoPickup);
   }, [game, ready, settings]);
 
   useEffect(() => {

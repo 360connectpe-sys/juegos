@@ -129,7 +129,7 @@ export class InputManager {
    * Giro de cámara de este frame (rad), sumando ratón, táctil, mando y Q/E con
    * las sensibilidades configuradas. Se llama a la frecuencia de render.
    */
-  consumeLook(dt: number): { yaw: number; pitch: number } {
+  consumeLook(dt: number, assist = 1): { yaw: number; pitch: number } {
     const s = this.look;
     const a = this.aiming;
     let yaw = 0;
@@ -139,8 +139,11 @@ export class InputManager {
       pitch += r.pitch;
     };
     add(lookRadians(this.mouse.consumeLook(), LOOK_SCALE.mouse, LOOK_SCALE.mouse, s, a));
+    // Fase 17: la asistencia (fricción cerca de un objetivo visible) solo afecta a táctil y mando.
+    const yaw0 = yaw, pitch0 = pitch;
     add(lookRadians(this.touch.consumeLook(), LOOK_SCALE.touch, LOOK_SCALE.touch, s, a));
     add(lookRadians(this.gamepad.consumeLook(dt), LOOK_SCALE.gamepadYaw, LOOK_SCALE.gamepadPitch, s, a));
+    if (assist !== 1) { yaw = yaw0 + (yaw - yaw0) * assist; pitch = pitch0 + (pitch - pitch0) * assist; }
     add(lookRadians(this.keyboard.consumeLook(dt), LOOK_SCALE.keyboard, 0, s, false));
     return { yaw, pitch };
   }
@@ -176,6 +179,13 @@ export class InputManager {
   private onWheel = (e: WheelEvent): void => {
     this.wheelZoom += Math.sign(e.deltaY) * 0.08;
   };
+
+  /** Fase 17: apaga el agachado conmutado de todas las fuentes (al volver a correr tras deslizar). */
+  releaseCrouch(): void {
+    this.keyboard.releaseCrouch();
+    this.touch.releaseCrouch();
+    this.gamepad.releaseCrouch();
+  }
 
   dispose(): void {
     this.sources.forEach((s) => s.dispose());

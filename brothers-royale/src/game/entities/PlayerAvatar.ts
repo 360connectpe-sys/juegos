@@ -1,3 +1,4 @@
+import { reloadPose, reloadSeconds, type ReloadPose } from '../combat/reloadPose';
 import { crouchLegPose } from './crouchPose';
 import { SHIRTS } from '@shared/lobby/profile';
 import {
@@ -66,7 +67,19 @@ const POSES: Record<Locomotion, Pose> = {
   run: { drop: 0, armSwing: 1.1, legSwing: 1.0, cadence: 1.75, lean: 0.22, armsUp: 0.2, legsTuck: 0, bob: 0.09 },
   jump: { drop: 0, armSwing: 0, legSwing: 0, cadence: 0, lean: 0.05, armsUp: 2.4, legsTuck: 0.6, bob: 0 },
   fall: { drop: 0, armSwing: 0, legSwing: 0, cadence: 0, lean: -0.05, armsUp: 1.3, legsTuck: 0.25, bob: 0 },
+  // Fase 17: deslizamiento (cadera baja, torso hacia atrás; piernas en `slideLegs`) y superación
+  // de obstáculo (rodillas recogidas, torso adelante, manos al frente).
+  slide: { drop: 0.42, armSwing: 0, legSwing: 0, cadence: 0, lean: -0.4, armsUp: 0.75, legsTuck: 0, bob: 0 },
+  vault: { drop: 0, armSwing: 0, legSwing: 0, cadence: 0, lean: 0.34, armsUp: 1.15, legsTuck: 0.95, bob: 0 },
 };
+
+/** Fase 17: aterrizaje. Flexión de rodillas/cadera (m de bajada) y duración según el tipo. */
+export function landingProfile(impactSpeed: number): { drop: number; time: number } | null {
+  if (impactSpeed < 2.5) return null;
+  // Paracaídas (≤ 6,4 m/s): flexión corta y suave; salto o caída: algo más marcada, nunca exagerada.
+  if (impactSpeed < 7) return { drop: 0.07, time: 0.2 };
+  return { drop: Math.min(0.2, 0.1 + (impactSpeed - 7) * 0.012), time: 0.3 };
+}
 
 // ---------------------------------------------------------------------------
 // Recursos compartidos por TODOS los avatares (fase 3.2)
@@ -205,6 +218,27 @@ export class PlayerAvatar {
   private speed = 0;
   private locomotion: Locomotion = 'idle';
   private landTimer = 0;
+  private stepDist = 0;
+  private reloadPending = false;
+  /** Fase 17: tiempo desde el inicio de la recarga visible (animación procedural). */
+  private reloadT = 0;
+  private readonly reloadPoseOut: ReloadPose = { drop: 0, tilt: 0, hand: 0, mag: 0, pump: 0, bolt: 0 };
+  /** Fase 17: pose de recarga actual (vista en 1ª persona y cargador en la mano). */
+  get reloadState(): Readonly<ReloadPose> { return this.reloadPoseOut; }
+  /** Hueco del brazo izquierdo (cargador en la mano durante la recarga). */
+  get leftHandBone(): Bone { return this.bones[2]!; }
+  consumeReload(): boolean { const v = this.reloadPending; this.reloadPending = false; return v; }
+  private stepPending = false;
+  private landPending = 0;
+  /** Fase 17: ¿toca un paso? (lo consume el sonido; una vez por paso). */
+  consumeStep(): boolean { const v = this.stepPending; this.stepPending = false; return v; }
+  /** Fase 17: velocidad del último aterrizaje sin sonar (0 = ninguno). */
+  consumeLanding(): number { const v = this.landPending; this.landPending = 0; return v; }
+  private landTime = 0.3;
+  private landDrop = 0;
+  /** Mezcla 0..1 de las piernas del deslizamiento y de la superación. */
+  private slideK = 0;
+  private vaultK = 0;
   private time = 0;
   /** Pose actual suavizada. */
   private readonly pose: Pose = { ...POSES.idle };
@@ -269,7 +303,14 @@ export class PlayerAvatar {
     this.speed = Math.hypot(s.velocity.x, s.velocity.z);
     this.locomotion = s.locomotion;
     this.setGear(s.gear ?? 0);
-    if (landed && impactSpeed > 4) this.landTimer = Math.min(0.22, 0.08 + impactSpeed * 0.012);
+    // Fase 17: pasos (por distancia recorrida en el suelo; agachado/deslizando, sin pasos) y aterrizaje.
+    if (s.grounded && (s.locomotion === 'walk' || s.locomotion === 'run')) {
+      this.stepDist += this.speed / 30;
+      if (this.stepDist >= (s.locomotion === 'run' ? 1.7 : 1.25)) { this.stepDist = 0; this.stepPending = true; }
+    } else this.stepDist = 0.9;
+    if (landed && impactSpeed > 2.5) this.landPending = impactSpeed;
+    const land = landed ? landingProfile(impactSpeed) : null;
+    if (land) { this.landTimer = this.landTime = land.time; this.landDrop = land.drop; }
   }
 
   /** Estado de combate visible (empaquetado). */
@@ -279,6 +320,7 @@ export class PlayerAvatar {
     this.gearRaw = raw;
     this.gear = unpackGear(raw);
     if (this.gear.action === 'melee' && prev.action !== 'melee') this.swingT = 0.3;
+    if (this.gear.action === 'reload' && prev.action !== 'reload') { this.reloadPending = true; this.reloadT = 0; }
   }
 
   /** Retroceso de un disparo (lo dispara el evento del servidor o la predicción local). */
@@ -334,28 +376,41 @@ export class PlayerAvatar {
     body.rotation.x = p.lean;
 
     // Rebote al caminar/correr + respiración en reposo.
-    let bob = Math.abs(Math.cos(this.phase)) * p.bob * amp + idleBreath * p.bob * 0.5;
-    // Aplastamiento al aterrizar.
-    let squash = 1;
+    const bob = Math.abs(Math.cos(this.phase)) * p.bob * amp + idleBreath * p.bob * 0.5;
+    // Fase 17: aterrizaje con flexión de rodillas y cadera (sin escalar la malla) y recuperación.
+    let land = 0;
     if (this.landTimer > 0) {
       this.landTimer = Math.max(0, this.landTimer - dt);
-      const t = this.landTimer / 0.22;
-      squash = 1 - Math.sin(t * Math.PI) * 0.18;
-      bob -= (1 - squash) * 0.5;
+      const t = 1 - this.landTimer / this.landTime;
+      land = (t < 0.3 ? t / 0.3 : 1 - (t - 0.3) / 0.7) * this.landDrop;
     }
-    root.position.y = bob - p.drop;
-    root.scale.set(2 - squash, squash, 2 - squash);
+    const drop = p.drop + land;
+    body.rotation.x += land * 1.6;
+    root.position.y = bob - drop;
     const kneeL=b[6]!, kneeR=b[7]!, ankleL=b[8]!, ankleR=b[9]!;
-    if(p.drop>.001){
+    if(drop>.001){
       const move=amp*.12, lift=amp*.035;
-      const left=crouchLegPose(p.drop,s*move,Math.max(0,Math.cos(this.phase))*lift,bob,this.crouchLeft);
-      const right=crouchLegPose(p.drop,-s*move,Math.max(0,-Math.cos(this.phase))*lift,bob,this.crouchRight);
+      const left=crouchLegPose(drop,s*move,Math.max(0,Math.cos(this.phase))*lift,bob,this.crouchLeft);
+      const right=crouchLegPose(drop,-s*move,Math.max(0,-Math.cos(this.phase))*lift,bob,this.crouchRight);
       legL.rotation.x=left.hip; legR.rotation.x=right.hip;
       kneeL.rotation.x=left.knee; kneeR.rotation.x=right.knee;
       ankleL.rotation.x=left.ankle; ankleR.rotation.x=right.ankle;
     }else{
       kneeL.rotation.x=Math.max(0,-s)*amp*.3; kneeR.rotation.x=Math.max(0,s)*amp*.3;
       ankleL.rotation.x=-kneeL.rotation.x*.5; ankleR.rotation.x=-kneeR.rotation.x*.5;
+    }
+    // Deslizamiento: pierna izquierda estirada al frente, derecha doblada debajo (pies a ras de suelo).
+    this.slideK = damp(this.slideK, this.locomotion === 'slide' ? 1 : 0, 16, dt);
+    if (this.slideK > 0.01) {
+      const k = this.slideK, mixTo = (cur: number, to: number) => cur + (to - cur) * k;
+      legL.rotation.x = mixTo(legL.rotation.x, -1.25); kneeL.rotation.x = mixTo(kneeL.rotation.x, 0.1); ankleL.rotation.x = mixTo(ankleL.rotation.x, 0.5);
+      legR.rotation.x = mixTo(legR.rotation.x, -1.0); kneeR.rotation.x = mixTo(kneeR.rotation.x, 2.2); ankleR.rotation.x = mixTo(ankleR.rotation.x, -0.9);
+    }
+    // Superación: rodillas recogidas para pasar por encima del borde.
+    this.vaultK = damp(this.vaultK, this.locomotion === 'vault' ? 1 : 0, 18, dt);
+    if (this.vaultK > 0.01) {
+      const k = this.vaultK;
+      kneeL.rotation.x += (1.3 - kneeL.rotation.x) * k; kneeR.rotation.x += (0.9 - kneeR.rotation.x) * k;
     }
     this.combatPose(dt);
   }
@@ -382,14 +437,20 @@ export class PlayerAvatar {
     const mix = (cur: number, target: number) => cur + (target - cur) * w;
     if (gun) {
       const reload = g.action === 'reload';
+      if (reload) { this.reloadT += dt; reloadPose(g.held, this.reloadT / reloadSeconds(g.held, g.rarity), this.reloadPoseOut); }
+      else { this.reloadT = 0; this.reloadPoseOut.mag = 0; }
+      const rp = this.reloadPoseOut;
       const lean=this.pose.drop/CROUCH_VISUAL_DROP*.24;
       const kick = (this.kickT / 0.12) * (g.held === 'sniper' ? 0.6 : g.held === 'shotgun' ? 0.45 : 0.22);
       const t = this.time * (g.held === 'sniper' ? 5 : 9);
-      armR.rotation.x = mix(armR.rotation.x, reload ? -0.7 + Math.sin(t) * 0.12 : -Math.PI / 2 - kick - lean);
-      armR.rotation.z = mix(armR.rotation.z, -0.55);
-      armL.rotation.x = mix(armL.rotation.x, reload ? -1.0 - Math.sin(t) * 0.2 : -Math.PI / 2 * 0.92 - kick * 0.6 - lean);
-      armL.rotation.z = mix(armL.rotation.z, reload ? 0.25 : 0.9);
-      body.rotation.x = mix(body.rotation.x, lean + (reload ? 0.12 : 0.04));
+      void t;
+      // Fase 17: recarga procedural por arma (inclinar, sacar/insertar cargador, cartuchos, cerrojo),
+      // sincronizada con la duración real; se cancela sola al cambiar la acción.
+      armR.rotation.x = mix(armR.rotation.x, reload ? -Math.PI / 2 + 0.5 + rp.drop * 3 - rp.bolt * 0.25 : -Math.PI / 2 - kick - lean);
+      armR.rotation.z = mix(armR.rotation.z, reload ? -0.55 + rp.tilt * 0.7 : -0.55);
+      armL.rotation.x = mix(armL.rotation.x, reload ? -Math.PI / 2 * 0.85 * (1 - rp.hand) - 0.15 * rp.hand + rp.pump * 0.35 : -Math.PI / 2 * 0.92 - kick * 0.6 - lean);
+      armL.rotation.z = mix(armL.rotation.z, reload ? 0.9 * (1 - rp.hand) + 0.15 * rp.hand : 0.9);
+      body.rotation.x = mix(body.rotation.x, lean + (reload ? 0.1 : 0.04));
     } else if (g.held === 'axe') {
       // Hachazo de arriba abajo en 0,3 s; en reposo, el hacha delante.
       const k = this.swingT > 0 ? 1 - this.swingT / 0.3 : 1;
@@ -416,7 +477,9 @@ export class PlayerAvatar {
   }
 
   /** Fase 15: agachado (para la cámara). */
-  get isCrouched(): boolean { return this.locomotion === 'crouch'; }
+  get isCrouched(): boolean { return this.locomotion === 'crouch' || this.locomotion === 'slide'; }
+  /** Fase 17: locomoción actual (cámara: deslizamiento más bajo). */
+  get currentLocomotion(): Locomotion { return this.locomotion; }
 
   get position(): Vector3 {
     return this.root.position;

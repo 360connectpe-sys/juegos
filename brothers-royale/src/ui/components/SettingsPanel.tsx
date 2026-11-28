@@ -30,7 +30,7 @@ const MODE_HELP: Record<CameraMode, string> = {
  * este dispositivo y se puede restablecer.
  */
 export function SettingsPanel({ settings, quality, canFullscreen, onChange, onEditHud, onResetAll, onFullscreen, onClose, onExit, volume = DEFAULT_VOLUME, onVolume, info }: Props) {
-  const ids = { look: useId(), aim: useId(), invert: useId() };
+  const ids = { look: useId(), aim: useId(), invert: useId(), assist: useId(), pickup: useId() };
   const [confirmExit,setConfirmExit]=useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const set = (patch: Partial<GameSettings>) => onChange({ ...settings, ...patch });
@@ -88,6 +88,23 @@ export function SettingsPanel({ settings, quality, canFullscreen, onChange, onEd
           <label className="settings__check" htmlFor={ids.invert}>
             <input id={ids.invert} type="checkbox" checked={settings.invertY} onChange={(e) => set({ invertY: e.target.checked })} />
             <span>Invertir el eje vertical</span>
+          </label>
+          <div className="settings__row">
+            <label htmlFor={ids.assist}>Asistencia de apuntado (táctil y mando)</label>
+            <output htmlFor={ids.assist}>{settings.aimAssist <= 0 ? 'No' : `${Math.round(settings.aimAssist * 100)} %`}</output>
+          </div>
+          <input
+            id={ids.assist}
+            type="range"
+            min={SETTINGS_LIMITS.aimAssist.min}
+            max={SETTINGS_LIMITS.aimAssist.max}
+            step={SETTINGS_LIMITS.aimAssist.step}
+            value={settings.aimAssist}
+            onChange={(e) => set({ aimAssist: Number(e.target.value) })}
+          />
+          <label className="settings__check" htmlFor={ids.pickup}>
+            <input id={ids.pickup} type="checkbox" checked={settings.autoPickup} onChange={(e) => set({ autoPickup: e.target.checked })} />
+            <span>Recoger munición y madera automáticamente</span>
           </label>
         </section>
 

@@ -1,8 +1,8 @@
 import { type BuildKind } from '@shared/building/BuildingState';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { Game, KillFeedEntry } from '@/game/Game';
 import { magOf, type Inventory as InventoryState } from '@shared/inventory';
-import { isWeapon, supportsScope, ITEMS, itemName, type ItemKind, type ItemStack } from '@shared/items';
+import { AMMO, isWeapon, supportsScope, ITEMS, itemName, type AmmoKind, type ItemKind, type ItemStack } from '@shared/items';
 import type { Vitals } from '@shared/combat/CombatState';
 import { HEALTH, WEAPON_STATS } from '@shared/combat/weapons';
 import { Minimap } from '../map/Minimap';
@@ -175,6 +175,7 @@ export function ItemIcon({ kind }: { kind: ItemKind }) {
     rifle:'M1 9h6V7h5v2h11v2H12l-1 7H8l1-6H6l-3 4H1Zm13-3h5v2h-5Z',
     sniper:'M1 10h9V8H8V6h9v2h-4v2h10v2H11l-1 6H7l1-5H5l-4 4Zm18 3h1l2 6h-2Z',
     scope2:'M4 8h16v8H4Zm4-3h8v2H8Zm2 12h4v3h-4Z',
+    wood:'M3 7h18v4H3Zm0 6h18v4H3Zm2-5v2m14-2v2',
   };
   if(paths[kind])return <svg viewBox="0 0 24 24" className="w-icon" aria-hidden="true"><path d={paths[kind]}/></svg>;
   if (cat === 'ammo')
@@ -197,35 +198,89 @@ export function ItemIcon({ kind }: { kind: ItemKind }) {
  * del editor). Con datos: hacha en el 1, objetos con su rareza y cantidad,
  * munición debajo; tocar un hueco lo selecciona (lo valida la autoridad).
  */
+export interface InventoryActions {
+  onMove?: (from: number, to: number) => void;
+  onDrop?: (slot: number) => void;
+  onDropAmmo?: (kind: AmmoKind, qty: number) => void;
+  onDropWood?: (qty: number) => void;
+  /** Madera actual (se lee al abrir el panel y cada 250 ms mientras está abierto). */
+  wood?: () => number;
+}
+
+/** Fase 17: umbral de arrastre (px) para no confundir un toque con reorganizar. */
+const DRAG_PX = 14;
+
 export function Inventory({
   slots = 5,
   selected = 0,
   inventory = null,
   onSelect,
   onScope,
+  actions,
 }: {
   slots?: number;
   selected?: number;
   inventory?: InventoryState | null;
   onSelect?: (slot: number) => void;
   onScope?: (equipped: boolean) => void;
+  actions?: InventoryActions;
 }) {
   const sel = inventory?.selected ?? selected;
   const items: (ItemStack | null)[] = inventory?.slots ?? Array.from({ length: slots }, () => null);
   const held = items[sel];
   const canScope = held && supportsScope(held.kind) && (held.scope || items.some(s=>s?.kind==='scope2'));
+  // Fase 17: arrastrar un objeto (huecos 2-5) a otro hueco lo intercambia; a «Soltar», lo tira.
+  const drag = useRef<{ id: number; from: number; x: number; y: number; moved: boolean } | null>(null);
+  const [dragging, setDragging] = useState<{ from: number; x: number; y: number } | null>(null);
+  const [open, setOpen] = useState(false);
+  // La barra puede estar arriba (por defecto) o abajo (editor del HUD): el panel se abre hacia el centro.
+  const [above, setAbove] = useState(false);
+  const toggleBag = (e: { currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setAbove(r.top > window.innerHeight / 2);
+    setOpen((o) => !o);
+  };
+  const down = (i: number) => (e: PointerEvent<HTMLButtonElement>) => {
+    if (!actions?.onMove || i === 0 || !items[i]) return;
+    drag.current = { id: e.pointerId, from: i, x: e.clientX, y: e.clientY, moved: false };
+  };
+  const move = (e: PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_PX) return;
+    if (!d.moved) { d.moved = true; e.currentTarget.setPointerCapture?.(e.pointerId); }
+    setDragging({ from: d.from, x: e.clientX, y: e.clientY });
+  };
+  const up = (e: PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null;
+    if (!d.moved) return;
+    e.preventDefault();
+    setDragging(null);
+    const el = document.elementFromPoint?.(e.clientX, e.clientY) as HTMLElement | null;
+    const slot = el?.closest?.('[data-slot]')?.getAttribute('data-slot');
+    if (el?.closest?.('[data-drop]')) actions?.onDrop?.(d.from);
+    else if (slot !== null && slot !== undefined && Number(slot) !== d.from && Number(slot) > 0) actions?.onMove?.(d.from, Number(slot));
+  };
+  const cancel = () => { drag.current = null; setDragging(null); };
   return (
     <div className="w-inv-wrap">
+      {open && inventory && actions && <InventoryPanel inventory={inventory} actions={actions} dragging={dragging !== null} above={above} onClose={() => setOpen(false)} />}
       <ol className="w-inv" aria-label={inventory ? 'Inventario' : 'Inventario vacío'}>
         {items.map((it, i) => (
-          <li key={i} className={`w-inv__slot${i === sel ? ' is-on' : ''}${it?.rarity ? ` r-${it.rarity}` : ''}`}>
+          <li key={i} data-slot={i} className={`w-inv__slot${i === sel ? ' is-on' : ''}${it?.rarity ? ` r-${it.rarity}` : ''}${dragging?.from === i ? ' is-drag' : ''}`}>
             <button
               type="button"
               className="w-inv__btn"
               aria-label={`Hueco ${i + 1}: ${it ? itemName(it) : 'vacío'}`}
               aria-pressed={i === sel}
               tabIndex={onSelect ? 0 : -1}
-              onClick={() => onSelect?.(i)}
+              onPointerDown={down(i)}
+              onPointerMove={move}
+              onPointerUp={up}
+              onPointerCancel={cancel}
+              onClick={() => { if (!dragging) onSelect?.(i); }}
             >
               <span className="w-inv__key" aria-hidden="true">
                 {i + 1}
@@ -239,8 +294,68 @@ export function Inventory({
             </button>
           </li>
         ))}
+        {inventory && actions && (
+          <li className="w-inv__slot w-inv__bag">
+            <button type="button" className="w-inv__btn" aria-label="Mochila: soltar objetos y recursos" aria-pressed={open} onClick={toggleBag}>
+              <svg viewBox="0 0 24 24" className="w-icon" aria-hidden="true"><path d="M8 6V4h8v2h3v14H5V6Zm2 0h4V5h-4Zm-2 5v2h8v-2Z" /></svg>
+            </button>
+          </li>
+        )}
       </ol>
+      {dragging && items[dragging.from] && (
+        <div className="w-inv__ghost" style={{ transform: `translate(${dragging.x}px, ${dragging.y}px) translate(-50%, -50%)` }} aria-hidden="true">
+          <ItemIcon kind={items[dragging.from]!.kind} />
+        </div>
+      )}
       {canScope && <button type="button" className="w-scope-toggle" onClick={()=>onScope?.(!held?.scope)} aria-label={held?.scope?'Retirar Mira x2':'Equipar Mira x2'} aria-pressed={!!held?.scope}><ItemIcon kind="scope2"/><span>{held?.scope?'− x2':'+ x2'}</span></button>}
+    </div>
+  );
+}
+
+/**
+ * Fase 17: panel compacto de la mochila. Soltar munición/madera en la cantidad elegida (o la
+ * mitad con un toque), soltar el arma en la mano y zona de arrastre «Soltar». Todo lo valida la
+ * autoridad (cantidades reales, sin duplicar).
+ */
+function InventoryPanel({ inventory, actions, dragging, above, onClose }: { inventory: InventoryState; actions: InventoryActions; dragging: boolean; above: boolean; onClose: () => void }) {
+  const [wood, setWood] = useState(() => actions.wood?.() ?? 0);
+  const [qty, setQty] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const t = window.setInterval(() => setWood(actions.wood?.() ?? 0), 250);
+    return () => window.clearInterval(t);
+  }, [actions]);
+  const rows: { key: AmmoKind | 'wood'; label: string; have: number }[] = [
+    ...AMMO.map((a) => ({ key: a, label: ITEMS[a].label, have: inventory.ammo[a] })),
+    { key: 'wood' as const, label: 'Madera', have: wood },
+  ].filter((r) => r.have > 0);
+  const dropRes = (key: AmmoKind | 'wood', n: number) => {
+    const q = Math.max(1, Math.floor(n));
+    if (key === 'wood') actions.onDropWood?.(q); else actions.onDropAmmo?.(key, q);
+  };
+  const heldItem = inventory.slots[inventory.selected];
+  return (
+    <div className={`w-bag${above ? ' is-above' : ''}`} role="dialog" aria-label="Mochila">
+      <div className="w-bag__head">
+        <span>Mochila</span>
+        <button type="button" className="w-bag__close" onClick={onClose} aria-label="Cerrar mochila">×</button>
+      </div>
+      {rows.length === 0 && <p className="w-bag__empty">Sin munición ni madera.</p>}
+      {rows.map((r) => {
+        const n = Math.min(r.have, Math.max(1, qty[r.key] ?? Math.ceil(r.have / 2)));
+        return (
+          <div className="w-bag__row" key={r.key}>
+            <ItemIcon kind={r.key} />
+            <span className="w-bag__label">{r.label} <b>{r.have}</b></span>
+            <input type="range" min={1} max={r.have} value={n} aria-label={`Cantidad de ${r.label} a soltar`} onChange={(e) => setQty((o) => ({ ...o, [r.key]: Number(e.target.value) }))} />
+            <button type="button" onClick={() => dropRes(r.key, n)} aria-label={`Soltar ${n} de ${r.label}`}>Soltar {n}</button>
+            <button type="button" onClick={() => dropRes(r.key, Math.floor(r.have / 2))} disabled={r.have < 2} aria-label={`Soltar la mitad de ${r.label}`}>½</button>
+          </div>
+        );
+      })}
+      {heldItem && inventory.selected !== 0 && (
+        <button type="button" className="w-bag__dropheld" onClick={() => actions.onDrop?.(inventory.selected)}>Soltar {itemName(heldItem)}</button>
+      )}
+      <div className={`w-bag__zone${dragging ? ' is-armed' : ''}`} data-drop="1">Arrastra un objeto aquí para soltarlo</div>
     </div>
   );
 }
@@ -253,7 +368,14 @@ export function LiveInventory({ game }: { game: Game | null }) {
     setInv(game.inventory);
     return game.events.on('inventory', setInv);
   }, [game]);
-  return <Inventory inventory={inv} onSelect={game ? (i) => game.selectSlot(i) : undefined} onScope={game ? equipped=>game.equipScope(equipped) : undefined} />;
+  const actions = useMemo<InventoryActions | undefined>(() => game ? {
+    onMove: (from, to) => game.inventoryOp({ op: 'move', from, to }),
+    onDrop: (slot) => game.inventoryOp({ op: 'drop', slot }),
+    onDropAmmo: (kind, qty) => game.inventoryOp({ op: 'dropAmmo', kind, qty }),
+    onDropWood: (qty) => game.inventoryOp({ op: 'dropWood', qty }),
+    wood: () => game.wood,
+  } : undefined, [game]);
+  return <Inventory inventory={inv} onSelect={game ? (i) => game.selectSlot(i) : undefined} onScope={game ? equipped=>game.equipScope(equipped) : undefined} actions={actions} />;
 }
 
 

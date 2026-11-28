@@ -7,10 +7,13 @@
  */
 import type { WeaponKind } from '@shared/items';
 
-export type SoundName = WeaponKind | 'axe' | 'hit' | 'kill' | 'hurt' | 'reload' | 'empty' | 'heal' | 'impact' | 'zombie' | 'sniperReload' | 'chop' | 'pickup';
+export type SoundName = WeaponKind | 'axe' | 'hit' | 'kill' | 'hurt' | 'reload' | 'empty' | 'heal' | 'impact' | 'zombie' | 'sniperReload' | 'chop' | 'pickup'
+  // Fase 17: pasos, aterrizaje, impactos por material y golpe a construcciones.
+  | 'step' | 'zombieStep' | 'land' | 'hitWood' | 'hitStone' | 'hitDirt' | 'hitMetal';
 
 interface Voice {
   end: number;
+  name: SoundName;
   release():void;
 }
 
@@ -35,7 +38,19 @@ const PRESETS: Record<SoundName, { noise: number; tone: number; freq: number; fi
   /** Fase 15 (H7): golpe de madera al talar y recogida de objetos/madera. */
   chop: { noise: 0.8, tone: 0.6, freq: 140, filter: 700, decay: 0.12, gain: 0.4 },
   pickup: { noise: 0, tone: 1, freq: 880, filter: 0, decay: 0.12, gain: 0.22 },
+  step: { noise: 0.7, tone: 0, freq: 0, filter: 520, decay: 0.05, gain: 0.16 },
+  zombieStep: { noise: 0.6, tone: 0.3, freq: 55, filter: 380, decay: 0.08, gain: 0.18 },
+  land: { noise: 0.8, tone: 0.4, freq: 70, filter: 450, decay: 0.12, gain: 0.3 },
+  hitWood: { noise: 0.7, tone: 0.5, freq: 180, filter: 900, decay: 0.07, gain: 0.22 },
+  hitStone: { noise: 0.9, tone: 0.2, freq: 900, filter: 3800, decay: 0.05, gain: 0.2 },
+  hitDirt: { noise: 0.8, tone: 0, freq: 0, filter: 600, decay: 0.06, gain: 0.16 },
+  hitMetal: { noise: 0.3, tone: 0.8, freq: 1700, filter: 5000, decay: 0.12, gain: 0.16 },
 };
+
+/** Fase 17: voces máximas por tipo (los pasos y los impactos no tapan los disparos). */
+const PER_KIND: Partial<Record<SoundName, number>> = { step: 3, zombieStep: 2, hitWood: 2, hitStone: 2, hitDirt: 2, hitMetal: 2, impact: 3, land: 2 };
+/** Fase 17: distancia a partir de la cual no se reproduce (m): los lejanos no gastan CPU. */
+const MAX_DISTANCE: Partial<Record<SoundName, number>> = { step: 22, zombieStep: 18, land: 28, reload: 25, sniperReload: 25, hitWood: 40, hitStone: 40, hitDirt: 40, hitMetal: 40, impact: 40, chop: 35 };
 
 /** Gestos que cuentan como activación de usuario en Safari/iOS y en el resto. */
 const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
@@ -158,6 +173,9 @@ export class SoundFx {
     const now = ctx.currentTime;
     this.voices = this.voices.filter((v) => {if(v.end>now)return true;v.release();return false;});
     if (this.voices.length >= SoundFx.MAX_VOICES) return;
+    if (distance > (MAX_DISTANCE[name] ?? 90)) return;
+    const cap = PER_KIND[name];
+    if (cap !== undefined) { let n = 0; for (const v of this.voices) if (v.name === name && ++n >= cap) return; }
     const p = PRESETS[name];
     const att = 1 / (1 + distance / 12);
     if (att < 0.04) return;
@@ -202,7 +220,7 @@ export class SoundFx {
       osc.start(now);
       osc.stop(now + p.decay + 0.02);
     }
-    this.voices.push({ end: now + p.decay + 0.03, release });
+    this.voices.push({ end: now + p.decay + 0.03, name, release });
   }
 
   dispose(): void {

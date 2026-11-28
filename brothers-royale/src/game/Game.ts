@@ -29,9 +29,12 @@ import type { InsideState } from '@shared/world/prefab';
 import { worldColliders } from '@shared/world/colliders';
 import { buildSlots, generateWorldLayout, type WorldLayout } from '@shared/world/layout';
 import { terrainHeight } from '@shared/world/terrain';
-import { PerspectiveCamera, Frustum, Matrix4, Sphere, type Group, type Object3D } from 'three';
+import { Color, PerspectiveCamera, Frustum, Matrix4, Sphere, type Group, type Object3D } from 'three';
 import { BlobShadows, disposeAvatarResources, PlayerAvatar } from './entities/PlayerAvatar';
 import { Vector3 } from 'three';
+import { AIM_ASSIST, aimAssistFactor } from './combat/aimAssist';
+import { impactMaterial } from './combat/impactMaterial';
+import type { InventoryOp } from '@shared/match/MatchState';
 import { moveToWorld, type CameraMode } from '@/engine/camera/cameraMath';
 import { CameraController } from './camera/CameraController';
 import type { LookSettings, SampleContext } from './input/InputManager';
@@ -132,7 +135,20 @@ export type GameEvents = {
 };
 
 /** Orquestador: une motor, física, mundo, sesión, entrada y cámara. */
+/** Fase 17: cargador (cubo oscuro) en la mano izquierda y en la vista de 1ª persona. */
+const MAG_COLOR = new Color('#2b2d33');
+const MAG_IN_HAND = new Matrix4().makeTranslation(0, -0.62, 0.06).multiply(new Matrix4().makeScale(0.06, 0.15, 0.09));
+const MAG_VIEW_SCALE = new Matrix4().makeScale(0.05, 0.12, 0.07);
+
 export class Game {
+  private prevLocalLoco = '';
+  private readonly camDir = new Vector3();
+  private readonly zombieStepT = new Map<number, number>();
+  private readonly magM = new Matrix4();
+  /** Fase 17: lista fija de mallas de objetos (antes Object.values por frame). */
+  private get pickupMeshes(): readonly { visible: boolean; count: number }[] { return (this.pickupMeshList ??= Object.values(this.pickupView.meshes)); }
+  private pickupMeshList: readonly { visible: boolean; count: number }[] | null = null;
+  private readonly mRot = new Matrix4();
   readonly events = new EventBus<GameEvents>();
   readonly input: InputManager;
   private readonly engine: Engine;
@@ -285,6 +301,7 @@ export class Game {
       report(0.8, 'Llamando a tu personaje');
       const spawn = { x: layout.spawn.x, y: terrainHeight(layout.spawn.x, layout.spawn.z, layout.terrain) + 0.1, z: layout.spawn.z };
       this.session = new OfflineSession(physics, spawn, 'Jugador', layout.chests, undefined, this.dummySpots(layout), this.buildingWorld);
+      this.session.setAutoPickup?.(this.autoPickup);
       this.attachSession(this.session);
       const profile=loadProfile();this.session.setProfile?.(profile);this.localColor=profile.skin;
       this.avatar = new PlayerAvatar(profile.skin, this.quality.shadows);
@@ -371,7 +388,7 @@ export class Game {
     this.zombieView = new ZombieView(this.quality.shadows); scene.add(this.zombieView.mesh);
     this.supplyView = new SupplyView(); scene.add(this.supplyView.mesh);
     this.buildingView = new BuildingView(layout.trees, trees);
-    this.buildingView.onDamage=p=>this.overlay?.structures.damage(p);
+    this.buildingView.onDamage=p=>{this.overlay?.structures.damage(p);this.playAt('hitWood',p);};
     this.buildingView.onRemove=id=>this.overlay?.structures.remove(id);
     scene.add(this.buildingView.root);
     this.buildingView.setShadows(this.quality.shadows);
@@ -671,7 +688,7 @@ export class Game {
       }
       const end = { x: eye.x + d.x * t, y: eye.y + d.y * t, z: eye.z + d.z * t };
       this.fx.tracer(muzzle, end);
-      if (t < s.range) this.fx.impact(end, onPlayer);
+      if (t < s.range) this.worldImpact(end, onPlayer);
     }
     this.fx.flash(muzzle, kind === 'shotgun' ? 0.14 : 0.09);
     this.sound.play(kind);
@@ -708,7 +725,7 @@ export class Game {
         const step = Math.max(1, Math.floor(e.ends.length / 4)); // escopeta: unas pocas trazadoras
         for (let i = 0; i < e.ends.length; i += step) {
           this.fx.tracer(muzzle, e.ends[i]!);
-          this.fx.impact(e.ends[i]!, e.hits[i]!);
+          this.worldImpact(e.ends[i]!, e.hits[i]!);
         }
         this.fx.flash(muzzle, e.weapon === 'shotgun' ? 0.14 : 0.09);
         this.remotes.get(e.by)?.kick();
@@ -729,6 +746,12 @@ export class Game {
         }
         if (e.victim === me) {
           this.overlay?.hurtFlash();
+          // Fase 17: procedencia (la posición que el cliente ya dibuja; nunca en el minimapa).
+          if (e.weapon === 'storm') this.overlay?.damageFrom('storm');
+          else if (e.weapon !== 'fall') {
+            const src = this.damageSource(e.by);
+            if (src) this.overlay?.damageFrom(e.weapon === 'zombie' || e.by.startsWith(ZOMBIE_PREFIX) ? 'zombie' : 'enemy', src.x, src.z);
+          }
           this.sound.play('hurt');
         }
         break;
@@ -750,6 +773,26 @@ export class Game {
       case 'respawn':
         break;
     }
+  }
+
+  /** Fase 17: impacto con partículas y sonido según el material (jugadores: chispa de siempre). */
+  private worldImpact(at: { x: number; y: number; z: number }, onPlayer: boolean): void {
+    if (onPlayer || !this.layout) { this.fx.impact(at, onPlayer); return; }
+    const mat = impactMaterial(at, this.layout, this.buildingWorld?.state.pieces.values() ?? []);
+    this.fx.materialImpact(at, mat);
+    this.playAt(mat === 'wood' ? 'hitWood' : mat === 'stone' ? 'hitStone' : mat === 'dirt' ? 'hitDirt' : 'hitMetal', at);
+  }
+
+  /** Fase 17: posición visible del atacante (remoto o zombi) para el indicador de daño. */
+  private damageSource(id: string): { x: number; z: number } | null {
+    const r = this.remotes.get(id);
+    if (r) return r.position;
+    if (id.startsWith(ZOMBIE_PREFIX)) {
+      const num = Number(id.slice(ZOMBIE_PREFIX.length));
+      const z = this.zombieSeen?.find((q) => q.num === num);
+      if (z) return { x: z.x, z: z.z };
+    }
+    return null;
   }
 
   /** Sonido posicional sencillo respecto al jugador local y la cámara. */
@@ -782,6 +825,11 @@ export class Game {
       m.multiplyMatrices(av.handBone.matrixWorld, GRIP_IN_ARM);
       this.heldMatrix.set(owner, m);
       w.place(owner, heldKey(g.held as HeldKind, g.rarity, g.scope), m);
+      // Fase 17: cargador en la mano izquierda mientras se cambia (cubo del grupo de efectos: 0 draw calls).
+      if (g.action === 'reload' && av.reloadState.mag > 0.5) {
+        this.magM.multiplyMatrices(av.leftHandBone.matrixWorld, MAG_IN_HAND);
+        this.fx.solid(this.magM, MAG_COLOR);
+      }
     };
     if (session && this.avatar) {
       if (first && cams && !this.vitals.dead) {
@@ -789,12 +837,19 @@ export class Game {
         const g = this.avatar.gear;
         if (g.held) {
           this.kickBack = Math.max(0, this.kickBack - dt * 0.6);
-          const reload = g.action === 'reload' ? 0.12 : 0;
+          // Fase 17: recarga procedural en 1ª persona (baja, gira, saca/mete el cargador, cerrojo).
+          const rp = this.avatar.reloadState;
+          const reloading = g.action === 'reload';
           const cam = cams.perspective;
           cam.updateMatrixWorld();
           this.mTmp.makeRotationY(Math.PI).scale(this.vTmp.set(0.68, 0.68, 0.68));
-          this.viewmodel.makeTranslation(0.22, -0.23 - reload, -0.32 + this.kickBack * 1.2).multiply(this.mTmp);
+          this.mRot.makeRotationZ(reloading ? -rp.tilt : 0);
+          this.viewmodel.makeTranslation(0.22, -0.23 - (reloading ? rp.drop + 0.04 : 0), -0.32 + this.kickBack * 1.2 + (reloading ? (rp.pump + rp.bolt) * 0.04 : 0)).multiply(this.mRot).multiply(this.mTmp);
           this.viewmodel.premultiply(cam.matrixWorld);
+          if (reloading && rp.mag > 0.02) {
+            this.magM.makeTranslation(0, -0.08 - rp.mag * 0.22, 0.05).premultiply(this.viewmodel).multiply(MAG_VIEW_SCALE);
+            this.fx.solid(this.magM, MAG_COLOR);
+          }
           const m = this.heldMatrix.get(session.localPlayerId) ?? new Matrix4();
           m.copy(this.viewmodel);
           this.heldMatrix.set(session.localPlayerId, m);
@@ -817,7 +872,7 @@ export class Game {
     const cameras = this.cameras;
     // Mirada (ratón, táctil, mando, Q/E) a la frecuencia de render: respuesta inmediata.
     if (cameras) {
-      const look = this.input.consumeLook(dt);
+      const look = this.input.consumeLook(dt, this.aimAssistFactor(cameras));
       if (!this.inputSuspended) cameras.addLook(look.yaw, look.pitch);
     }
     // Los remotos fuera de cámara solo se mueven: no se calcula su animación.
@@ -834,7 +889,14 @@ export class Game {
       const animate = !far && this.frustum.intersectsSphere(this.cullSphere);
       if (animate) animated++;
       r.render(alpha, dt, animate);
+      // Fase 17: pasos, aterrizajes y recargas de los demás (posicionales; los lejanos no suenan).
+      if (r.consumeStep()) this.playAt('step', r.position);
+      if (r.consumeLanding() > 0) this.playAt('land', r.position);
+      if (r.consumeReload()) this.playAt('reload', r.position);
     }
+    if (avatar.consumeStep()) this.sound.play('step', 6);
+    if (avatar.consumeLanding() > 0) this.sound.play('land', 2);
+    avatar.consumeReload();
     this.animatedCount = animated;
     if (this.quality.blobShadows) this.blobs.update(this.allAvatars());
     const battle = this.session?.battle;
@@ -876,6 +938,10 @@ export class Game {
     if (cameras) {
       if (zoom !== 0 && !this.inputSuspended) cameras.addZoom(zoom);
       cameras.crouched = followed.isCrouched;
+      // Fase 17: al terminar un deslizamiento corriendo, el agachado conmutado se apaga.
+      const loco = avatar.currentLocomotion;
+      if (this.prevLocalLoco === 'slide' && loco !== 'slide' && loco !== 'crouch') this.input.releaseCrouch();
+      this.prevLocalLoco = loco;
       cameras.update(p, followed.velocity.x, followed.velocity.z, dt);
       this.engine.activeCamera = cameras.camera;
       avatar.root.visible = !spectator && !cameras.hideAvatar;
@@ -892,9 +958,15 @@ export class Game {
         for (const z of list) {
           const prev = this.zombieAnim.get(z.num);
           if (prev !== z.anim && (z.anim === 3 || z.anim === 5)) this.playAt('zombie', z);
+          // Fase 17: pasos de zombi (andando o persiguiendo), con su propio ritmo y tope de voces.
+          if ((z.anim === 1 || z.anim === 2) && this.avatar) {
+            const t = (this.zombieStepT.get(z.num) ?? 0) + 1 / 30;
+            if (t >= (z.anim === 2 ? 0.42 : 0.62)) { this.zombieStepT.set(z.num, 0); this.playAt('zombieStep', z); }
+            else this.zombieStepT.set(z.num, t);
+          }
           this.zombieAnim.set(z.num, z.anim);
         }
-        if (this.zombieAnim.size > list.length) for (const num of [...this.zombieAnim.keys()]) if (!list.some(z => z.num === num)) this.zombieAnim.delete(num);
+        if (this.zombieAnim.size > list.length) for (const num of [...this.zombieAnim.keys()]) if (!list.some(z => z.num === num)) { this.zombieAnim.delete(num); this.zombieStepT.delete(num); }
       }
       zv.update(dt);
       const aimed = this.aimZombie !== null ? zv.list.get(this.aimZombie) : undefined;
@@ -930,13 +1002,13 @@ export class Game {
     if (!aloft || this.wasAloft !== aloft) for (const s of this.structures) s.update(p.x, p.y, p.z, dt, cutaway && !aloft);
     this.wasAloft = aloft;
     if (this.chestView) { this.chestView.body.visible = this.chestView.lid.visible = !aloft; if (!aloft) this.chestView.update(dt); }
-    for (const m of Object.values(this.pickupView.meshes)) m.visible = !aloft && m.count > 0;
+    for (const m of this.pickupMeshes) m.visible = !aloft && m.count > 0;
     if (!aloft) this.pickupView.animate(dt);
     this.placeHeldItems(dt);
     this.fx.update(dt);
 
     if (this.overlay) {
-      const rect = this.engine.canvas.getBoundingClientRect();
+      const rect = this.engine.viewSize;
       let gap = 0;
       const inv = this.session?.match.inventory ?? null;
       const item = inv?.slots[inv.selected];
@@ -946,6 +1018,8 @@ export class Game {
         gap = 5 + (Math.tan(spread) / Math.tan(half)) * (rect.height / 2);
       }
       this.overlay.root.style.visibility=this.presentation?'hidden':'visible';
+      cam.getWorldDirection(this.camDir);
+      this.overlay.setViewer(this.vitals.dead ? null : avatar.position, this.camDir.x, this.camDir.z);
       this.overlay.frame(cam, rect.width, rect.height, dt, gap);
       this.overlay.structures.frame(cam,rect.width,rect.height,dt,(id,from,to)=>this.buildingWorld?.visiblePiece(id,from,to)??false);
     }
@@ -955,7 +1029,7 @@ export class Game {
       if(!this.presentation){
         const session=this.session,all=this.allAvatars();
         const entries=function*(){for(const av of all){const id=av===avatar?session?.localPlayerId??'':av.root.name.replace('remote:','');yield{id,name:session?.identity(id).name??'',position:av.position,shown:av.root.visible};}};
-        const rect=this.engine.canvas.getBoundingClientRect();
+        const rect=this.engine.viewSize;
         this.nameTags.frame(entries(),this.engine.activeCamera??cam,rect.width,rect.height,dt,(a,b)=>this.physics?.lineOfSight(a,b)??false);
       }
     }
@@ -1005,6 +1079,49 @@ export class Game {
     cameras.snapTo(this.avatar.position);
     this.engine.activeCamera = cameras.camera;
     this.events.emit('camera', mode);
+  }
+
+  /** Fase 17: intensidad de la asistencia de apuntado (0 = no) y recogida automática. */
+  setAssists(aimAssist: number, autoPickup: boolean): void {
+    this.aimAssist = Math.max(0, Math.min(1, aimAssist));
+    this.autoPickup = autoPickup;
+    this.session?.setAutoPickup?.(autoPickup);
+  }
+  private aimAssist = 0.5;
+  private autoPickup = true;
+  private assistFactor = 1;
+  private assistFrame = 0;
+  private readonly assistV = new Vector3();
+
+  /**
+   * Fase 17: fricción de la mirada cerca de un rival o zombi visible (3ª/1ª persona). Se recalcula
+   * cada 3 frames; la visibilidad usa la misma línea de visión estática que el resto del juego.
+   */
+  private aimAssistFactor(cameras: NonNullable<Game['cameras']>): number {
+    if (this.aimAssist <= 0 || cameras.mode === 'isometric' || this.vitals.dead || this.vitals.descending || !this.physics) return 1;
+    if (++this.assistFrame % 3 !== 0) return this.assistFactor;
+    const cam = cameras.camera;
+    const h = this.engine.viewSize.height || 1, w = this.engine.viewSize.width || 1;
+    const radius = AIM_ASSIST.radius * h;
+    const eye = cam.position;
+    let best: number | null = null;
+    let bestAt: { x: number; y: number; z: number } | null = null;
+    const consider = (x: number, y: number, z: number) => {
+      if (Math.hypot(x - eye.x, z - eye.z) > AIM_ASSIST.range) return;
+      const v = this.assistV.set(x, y, z).project(cam);
+      if (v.z > 1 || v.z < -1) return;
+      const d = Math.hypot(v.x * w / 2, v.y * h / 2);
+      if (d < radius && (best === null || d < best)) { best = d; bestAt = { x, y, z }; }
+    };
+    for (const [id, r] of this.remotes) {
+      if (r.downed || r.gear.dead || id === this.spectatedId) continue;
+      const p = r.position;
+      consider(p.x, p.y + 1.15, p.z);
+    }
+    for (const z of this.zombieSeen ?? []) if (z.anim !== 5) consider(z.x, z.y + 1.1, z.z);
+    if (best !== null && bestAt && !this.physics.lineOfSight({ x: eye.x, y: eye.y, z: eye.z }, bestAt, 0.3)) best = null;
+    this.assistFactor = aimAssistFactor(this.aimAssist, best, radius);
+    return this.assistFactor;
   }
 
   setLookSettings(s: LookSettings): void {
@@ -1107,6 +1224,12 @@ export class Game {
 
   /** Elegir hueco desde el HUD (toque/clic en el inventario). */
   equipScope(equipped: boolean): void { if(!this.inputSuspended) this.session?.equipScope(equipped); }
+
+  /** Fase 17: mover/soltar del inventario (lo valida la autoridad; con el panel abierto también). */
+  inventoryOp(op: InventoryOp): void { if (!this.vitals.dead) this.session?.inventoryOp(op); }
+
+  /** Fase 17: madera propia (para el panel de inventario). */
+  get wood(): number { return this.buildingWorld?.state.wood.get(this.session?.localPlayerId ?? '') ?? 0; }
 
   selectSlot(slot: number): void {
     if (!this.inputSuspended) this.session?.selectSlot(slot);
@@ -1234,7 +1357,7 @@ export class Game {
   /** Fase 15.2: datos del panel de diagnóstico (los que el motor ya mide). */
   diagnostics() {
     const f = this.engine.frameInfo();
-    return { fps: f.fps, frameMs: f.frameMs, worstMs: f.worstMs, drawCalls: f.drawCalls, triangles: f.triangles, pixelRatio: f.pixelRatio, ...this.qualityState,
+    return { fps: f.fps, avgFps: f.avgFps, low1Fps: f.low1Fps, cpuMs: f.cpuMs, frameMs: f.frameMs, worstMs: f.worstMs, drawCalls: f.drawCalls, triangles: f.triangles, pixelRatio: f.pixelRatio, ...this.qualityState,
       animated: this.animatedCount, remotes: this.remotes.size, zombies: this.zombieView?.mesh.count ?? 0 };
   }
   /** Calidad elegida por el jugador (Ajustes) y efectiva (puede ser una bajada automática). */
@@ -1363,6 +1486,7 @@ export class Game {
       }
       this.clearRemotes();
       this.session = online;
+      this.session.setAutoPickup?.(this.autoPickup);
       current = online;
       old?.dispose();
       this.attachSession(online);
@@ -1389,6 +1513,7 @@ export class Game {
     this.weapons.release(online.localPlayerId);
     this.heldMatrix.delete(online.localPlayerId);
     this.session = new OfflineSession(this.physics, pos, 'Jugador', this.layout?.chests ?? [], undefined, this.layout ? this.dummySpots(this.layout) : [], this.buildingWorld ?? undefined);
+    this.session.setAutoPickup?.(this.autoPickup);
     this.attachSession(this.session);
     this.session.setProfile?.(loadProfile());
     this.replaceLocalAvatar(loadProfile().skin);
