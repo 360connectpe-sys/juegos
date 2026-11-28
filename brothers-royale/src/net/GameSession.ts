@@ -1,3 +1,4 @@
+import type { InventoryOp } from '@shared/match/MatchState';
 import type { PublicZombie } from '@/physics/ZombieDirector';
 import type { Profile } from '@shared/lobby/profile';
 import type { LobbySnapshot } from '@shared/lobby/LobbyState';
@@ -50,6 +51,9 @@ export interface GameSession {
   /** Pide cambiar el hueco seleccionado del inventario (lo valida la autoridad). */
   selectSlot(slot: number): void;
   equipScope(equipped: boolean): void;
+  /** Fase 17: mover/soltar del inventario y recogida automática (lo valida la autoridad). */
+  inventoryOp(op: InventoryOp): void;
+  setAutoPickup?(on: boolean): void;
   /** Salud y acciones propias (lo decide la autoridad). */
   readonly combat: CombatView;
   /** Disparos, daño, bajas y salud (para FX, sonido y HUD). */

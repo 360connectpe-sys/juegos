@@ -58,6 +58,38 @@ export const PLAYER = {
   runThreshold: 6.2,
 } as const;
 
+/**
+ * Fase 17: deslizamiento (correr + agacharse). Impulso inicial que decae de forma lineal hasta
+ * `endSpeed` en `duration` s; giro limitado; recuperación `cooldown` s (sin deslizamientos infinitos).
+ */
+export const SLIDE = {
+  duration: 1.0,
+  /** Velocidad horizontal mínima para empezar (la de correr). */
+  minSpeed: 6.2,
+  boost: 10.5,
+  endSpeed: 3.6,
+  /** Giro máximo de la dirección durante el deslizamiento (rad/s): control ligero. */
+  steer: 1.6,
+  cooldown: 1.2,
+  /** Por debajo de esta velocidad (p. ej. contra una pared) el deslizamiento termina. */
+  stopSpeed: 1.8,
+} as const;
+
+/** Fase 17: superar obstáculos bajos con el botón de salto. */
+export const VAULT = {
+  /** Altura del borde sobre los pies (m): por debajo, el escalón automático; por encima, imposible. */
+  minHeight: 0.42,
+  maxHeight: 1.05,
+  /** Distancia máxima al obstáculo (desde la superficie de la cápsula). */
+  reach: 0.75,
+  /** Profundidad máxima que se recorre por encima (muros, alféizares, muebles bajos). */
+  maxDepth: 1.3,
+  riseSpeed: 5.5,
+  overSpeed: 5.0,
+  /** Tiempo máximo (si algo bloquea, se cancela antes). */
+  maxTime: 0.7,
+} as const;
+
 /** Altura total aproximada del personaje (para techos, cámara, etc.). */
 export const PLAYER_HEIGHT = (PLAYER.halfHeight + PLAYER.radius) * 2;
 

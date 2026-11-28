@@ -1,3 +1,4 @@
+import type { InventoryOp } from './match/MatchState';
 import type { Profile } from './lobby/profile';
 import type { LobbySnapshot } from './lobby/LobbyState';
 import type { RoundSnapshot } from './battle/BattleRound';
@@ -24,8 +25,10 @@ import type { PlayerInput } from './types';
  * v11 (fase 15): paredes en el borde de la casilla y paneles de hueco (BuildRequest.slot/yaw/w/h).
  * v13 (fase 16): suministros aéreos (RoundSnapshot.drops, PlaneRoute.supply).
  * v12 (fase 15.2): agachado más alto (cápsula 1,3 m, caja de impacto −0,40 m); mismo formato de mensajes.
+ * v14 (fase 17): locomociones slide/vault, motor con deslizamiento/superación, inventario (mover/soltar
+ *     cantidades), recogida automática y origen del daño.
  */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 /** Nombre de la sala registrada en el servidor. */
 export const ROOM_NAME = 'brothers';
@@ -124,6 +127,9 @@ export interface ClientMessages {
   input: PlayerInput;
   /** Elegir hueco del inventario (0..4). */
   select: { slot: number };
+  /** Fase 17: mover/soltar del inventario (InventoryOp) y recogida automática. */
+  inv: InventoryOp;
+  autoPickup: { on: boolean };
   ping: { t: number };
 }
 

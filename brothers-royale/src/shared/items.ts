@@ -5,9 +5,9 @@
  */
 export type WeaponKind = 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'sniper';
 export type AmmoKind = 'ammo_light' | 'ammo_medium' | 'ammo_shells';
-export type ItemKind = 'axe' | WeaponKind | AmmoKind | 'medkit' | 'scope2';
+export type ItemKind = 'axe' | WeaponKind | AmmoKind | 'medkit' | 'scope2' | 'wood';
 export type Rarity = 'common' | 'rare' | 'epic';
-export type ItemCategory = 'tool' | 'weapon' | 'ammo' | 'heal' | 'attachment';
+export type ItemCategory = 'tool' | 'weapon' | 'ammo' | 'heal' | 'attachment' | 'resource';
 
 export interface ItemDef {
   label: string;
@@ -30,6 +30,8 @@ export const ITEMS: Readonly<Record<ItemKind, ItemDef>> = {
   ammo_medium: { label: 'Munición media', category: 'ammo', stack: 180 },
   ammo_shells: { label: 'Cartuchos', category: 'ammo', stack: 30 },
   medkit: { label: 'Botiquín', category: 'heal', stack: 3 },
+  // Fase 17: madera soltada en el suelo (no ocupa huecos: va al contador de construcción).
+  wood: { label: 'Madera', category: 'resource', stack: 999 },
 };
 
 export const ITEM_KINDS = Object.keys(ITEMS) as ItemKind[];
@@ -41,6 +43,8 @@ export const RARITY_LABEL: Record<Rarity, string> = { common: 'común', rare: 'r
 export const isItemKind = (v: unknown): v is ItemKind => typeof v === 'string' && Object.prototype.hasOwnProperty.call(ITEMS, v);
 export const isAmmo = (k: ItemKind): k is AmmoKind => ITEMS[k].category === 'ammo';
 export const isWeapon = (k: ItemKind): k is WeaponKind => ITEMS[k].category === 'weapon';
+/** Fase 17: lo que se recoge automáticamente al pasar cerca (munición y madera; nunca armas). */
+export const isAutoPickup = (k: ItemKind): boolean => ITEMS[k].category === 'ammo' || k === 'wood';
 
 /** Un objeto concreto (en el inventario o en el suelo). */
 export interface ItemStack {

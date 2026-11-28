@@ -5,8 +5,8 @@
  * orden, así que dos jugadores no pueden abrir el mismo cofre ni recoger el
  * mismo objeto: el primero gana y el segundo recibe un aviso.
  */
-import { addItem, clone, createInventory, droppableItems, selectSlot, type Inventory } from '../inventory';
-import { ITEMS, supportsScope, type ItemStack } from '../items';
+import { addItem, AXE_SLOT, canTake, clone, createInventory, droppableItems, INVENTORY_SLOTS, selectSlot, type Inventory } from '../inventory';
+import { AMMO, isAutoPickup, ITEMS, supportsScope, type AmmoKind, type ItemStack } from '../items';
 import type { Vec3 } from '../types';
 import type { ChestPlacement } from '../world/layout';
 import { rollChestLoot } from './loot';
@@ -17,7 +17,34 @@ export const INTERACT = {
   pickupRange: 1.8,
   /** Altura de los ojos para la línea de visión. */
   eye: 1.4,
+  /** Fase 17: recogida automática (munición y madera) a esta distancia horizontal y vertical. */
+  autoRange: 1.3,
+  autoHeight: 1.2,
+  /** Distancia a la que lo soltado por uno mismo vuelve a recogerse automáticamente. */
+  autoRelease: 2.5,
 } as const;
+
+/** Fase 17: operaciones de inventario que pide el cliente (la autoridad las valida todas). */
+export type InventoryOp =
+  | { op: 'move'; from: number; to: number }
+  | { op: 'drop'; slot: number }
+  | { op: 'dropAmmo'; kind: AmmoKind; qty: number }
+  | { op: 'dropWood'; qty: number };
+
+const isInt = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+
+/** Valida un mensaje de inventario recibido por red (forma y rangos; la autoridad comprueba el resto). */
+export function parseInventoryOp(m: unknown): InventoryOp | null {
+  if (typeof m !== 'object' || m === null) return null;
+  const o = m as Record<string, unknown>;
+  switch (o.op) {
+    case 'move': return isInt(o.from, 1, INVENTORY_SLOTS - 1) && isInt(o.to, 1, INVENTORY_SLOTS - 1) && o.from !== o.to ? { op: 'move', from: o.from, to: o.to } : null;
+    case 'drop': return isInt(o.slot, 1, INVENTORY_SLOTS - 1) ? { op: 'drop', slot: o.slot } : null;
+    case 'dropAmmo': return typeof o.kind === 'string' && (AMMO as readonly string[]).includes(o.kind) && isInt(o.qty, 1, 999) ? { op: 'dropAmmo', kind: o.kind as AmmoKind, qty: o.qty } : null;
+    case 'dropWood': return isInt(o.qty, 1, 999) ? { op: 'dropWood', qty: o.qty } : null;
+    default: return null;
+  }
+}
 
 export interface Pickup {
   id: number;
@@ -86,6 +113,8 @@ export class MatchState {
   /** Eventos pendientes de difundir (el llamador los vacía con `drain`). */
   private events: MatchEvent[] = [];
   private nextPickupId = 1;
+  /** Fase 17: objetos soltados a mano (id → jugador), para no recogerlos solos al instante. */
+  private readonly droppedBy = new Map<number, string>();
 
   constructor(
     readonly chests: readonly ChestPlacement[],
@@ -95,7 +124,7 @@ export class MatchState {
   }
 
   reset(ids: readonly string[]): void {
-    this.opened.fill(false); this.pickups.clear(); this.inventories.clear(); this.events = []; this.nextPickupId = 1;
+    this.opened.fill(false); this.pickups.clear(); this.inventories.clear(); this.events = []; this.nextPickupId = 1; this.droppedBy.clear();
     for (const id of ids) this.addPlayer(id);
   }
 
@@ -165,6 +194,75 @@ export class MatchState {
     return t;
   }
 
+  /**
+   * Fase 17: madera (vive en BuildingState). `giveWood` devuelve lo que realmente cupo y `takeWood`
+   * lo que realmente se retiró: así soltar y recoger madera nunca la duplica.
+   */
+  woodBank: { give(id: string, n: number): number; take(id: string, n: number): number; has(id: string): number } | null = null;
+
+  /** Fase 17: aplica una operación de inventario validada. Devuelve si cambió algo. */
+  applyOp(id: string, op: InventoryOp, feet: Vec3): boolean {
+    const inv = this.inventories.get(id);
+    if (!inv) return false;
+    if (op.op === 'move') {
+      if (op.from === AXE_SLOT || op.to === AXE_SLOT || !inv.slots[op.from]) return false;
+      const out = clone(inv);
+      [out.slots[op.from], out.slots[op.to]] = [out.slots[op.to]!, out.slots[op.from]!];
+      if (inv.selected === op.from) out.selected = op.to;
+      else if (inv.selected === op.to) out.selected = op.from;
+      this.setInventory(id, out);
+      return true;
+    }
+    if (op.op === 'drop') {
+      const item = inv.slots[op.slot];
+      if (op.slot === AXE_SLOT || !item) return false;
+      const out = clone(inv);
+      out.slots[op.slot] = null;
+      if (out.selected === op.slot) out.selected = AXE_SLOT;
+      this.setInventory(id, out);
+      this.droppedBy.set(this.nextPickupId, id);
+      this.spawn({ ...item }, feet, op.slot);
+      return true;
+    }
+    if (op.op === 'dropAmmo') {
+      const n = Math.min(op.qty, inv.ammo[op.kind]);
+      if (n <= 0) return false;
+      const out = clone(inv);
+      out.ammo[op.kind] -= n;
+      this.setInventory(id, out);
+      this.droppedBy.set(this.nextPickupId, id);
+      this.spawn({ kind: op.kind, qty: n }, feet, 5 + AMMO.indexOf(op.kind));
+      return true;
+    }
+    const n = this.woodBank?.take(id, op.qty) ?? 0;
+    if (n <= 0) return false;
+    this.droppedBy.set(this.nextPickupId, id);
+    this.spawn({ kind: 'wood', qty: n }, feet, 8);
+    return true;
+  }
+
+  /**
+   * Fase 17: recogida automática de munición y madera cercanas (con línea de visión). Nunca armas ni
+   * curaciones; respeta los topes (lo que no cabe se queda en el suelo). Devuelve cuántos recogió.
+   */
+  autoCollect(id: string, feet: Vec3, los: LineOfSight | null = null): number {
+    const inv = this.inventories.get(id);
+    if (!inv) return 0;
+    let n = 0;
+    const eye = { x: feet.x, y: feet.y + INTERACT.eye, z: feet.z };
+    for (const p of [...this.pickups.values()]) {
+      if (!isAutoPickup(p.item.kind)) continue;
+      const dist = Math.hypot(p.x - feet.x, p.z - feet.z);
+      // Lo que uno mismo suelta no se le recoge solo hasta que se aleja (los demás sí pueden).
+      if (this.droppedBy.get(p.id) === id) { if (dist > INTERACT.autoRelease) this.droppedBy.delete(p.id); continue; }
+      if (Math.abs(p.y - feet.y) > INTERACT.autoHeight || dist > INTERACT.autoRange) continue;
+      if (p.item.kind === 'wood' ? (this.woodBank?.has(id) ?? 999) >= 999 : !canTake(this.inventories.get(id)!, p.item)) continue;
+      if (los && !los(eye, { x: p.x, y: p.y + 0.25, z: p.z })) continue;
+      if (this.take(id, p.id, feet, true)) n++;
+    }
+    return n;
+  }
+
   /** Fase 16: avisa a la autoridad (madera del cofre: la gestiona BuildingState). */
   onChestOpened: ((chestId: number, by: string) => void) | null = null;
 
@@ -208,17 +306,24 @@ export class MatchState {
     return true;
   }
 
-  private take(by: string, pickupId: number, feet: Vec3): void {
+  private take(by: string, pickupId: number, feet: Vec3, silent = false): boolean {
     const p = this.pickups.get(pickupId);
     const inv = this.inventories.get(by);
     if (!p || !inv) {
-      this.events.push({ type: 'notice', playerId: by, code: 'gone' });
-      return;
+      if (!silent) this.events.push({ type: 'notice', playerId: by, code: 'gone' });
+      return false;
+    }
+    if (p.item.kind === 'wood') {
+      const got = this.woodBank?.give(by, p.item.qty) ?? 0;
+      if (got <= 0) { if (!silent) this.events.push({ type: 'notice', playerId: by, code: 'full' }); return false; }
+      if (got < p.item.qty) { p.item = { kind: 'wood', qty: p.item.qty - got }; this.events.push({ type: 'pickupUpdated', pickup: { ...p, item: { ...p.item } } }); }
+      else { this.pickups.delete(pickupId); this.droppedBy.delete(pickupId); this.events.push({ type: 'pickupRemoved', id: pickupId }); }
+      return true;
     }
     const r = addItem(inv, p.item);
     if (r.taken === 0) {
-      this.events.push({ type: 'notice', playerId: by, code: 'full' });
-      return;
+      if (!silent) this.events.push({ type: 'notice', playerId: by, code: 'full' });
+      return false;
     }
     this.inventories.set(by, r.inventory);
     this.events.push({ type: 'inventory', playerId: by, inventory: r.inventory });
@@ -227,9 +332,11 @@ export class MatchState {
       this.events.push({ type: 'pickupUpdated', pickup: { ...p, item: { ...p.item } } });
     } else {
       this.pickups.delete(pickupId);
+      this.droppedBy.delete(pickupId);
       this.events.push({ type: 'pickupRemoved', id: pickupId });
     }
     if (r.dropped) this.spawn(r.dropped, feet, 0);
+    return true;
   }
 
   /**

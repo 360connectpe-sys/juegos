@@ -1,4 +1,4 @@
-import { PLAYER, SIMULATION } from './constants';
+import { PLAYER, SIMULATION, SLIDE } from './constants';
 import type { Circle } from './battle/zone';
 import { FLIGHT } from './battle/flight';
 import { rotateTowards } from './math';
@@ -71,6 +71,18 @@ export interface MotorState {
   jumpHeld: boolean;
   /** Fase 15: agachado (lo decide CharacterBody: no se levanta bajo un techo). */
   crouched?: boolean;
+  /** Fase 17: tiempo restante de deslizamiento (> 0 = deslizando) y de recuperación. */
+  slide?: number;
+  slideCd?: number;
+  /** Bit CROUCH del tick anterior (flanco) y bloqueo hasta soltarlo (tras deslizar y volver a correr). */
+  crouchHeld?: boolean;
+  crouchLock?: boolean;
+  /** Fase 17: superación de obstáculo en curso (todo plano y serializable para la reconciliación). */
+  vault?: number;
+  vaultTop?: number;
+  vaultDx?: number;
+  vaultDz?: number;
+  vaultLeft?: number;
 }
 
 export const initialMotorState = (yaw = 0): MotorState => ({
@@ -83,7 +95,31 @@ export const initialMotorState = (yaw = 0): MotorState => ({
   jumpBuffer: 0,
   jumpHeld: false,
   crouched: false,
+  slide: 0,
+  slideCd: 0,
+  crouchHeld: false,
+  crouchLock: false,
+  vault: 0,
+  vaultTop: 0,
+  vaultDx: 0,
+  vaultDz: 0,
+  vaultLeft: 0,
 });
+
+/**
+ * Fase 17: paso horizontal del deslizamiento. Conserva la dirección actual con un giro limitado
+ * hacia la entrada y una velocidad que decae linealmente del impulso a `endSpeed`.
+ */
+export function slideVelocity(s: MotorState, input: PlayerInput, dt: number): void {
+  const left = Math.max(0, s.slide ?? 0);
+  let dir = Math.atan2(s.vx, s.vz);
+  if (Math.hypot(input.moveX, input.moveZ) > 0.2) dir = rotateTowards(dir, Math.atan2(input.moveX, input.moveZ), SLIDE.steer * dt);
+  const k = Math.min(1, left / SLIDE.duration);
+  const speed = SLIDE.endSpeed + (SLIDE.boost - SLIDE.endSpeed) * k;
+  s.vx = Math.sin(dir) * speed;
+  s.vz = Math.cos(dir) * speed;
+  s.yaw = rotateTowards(s.yaw, dir, PLAYER.turnSpeed * dt);
+}
 
 /** Velocidad horizontal objetivo (m/s) para una entrada. Pura y determinista. */
 export function desiredHorizontalVelocity(input: PlayerInput, mods: MotorModifiers = DEFAULT_MODIFIERS): Vec2 {
@@ -140,6 +176,18 @@ export function motorIntent(
     s.jumpHeld = hasButton(input.buttons, Buttons.JUMP);
     s.coyote = 0;
     if (k > 0) s.yaw = stepYaw(s.yaw, input.moveX, input.moveZ, dt);
+    return { jumped: false };
+  }
+  if ((s.slide ?? 0) > 0) {
+    // Deslizamiento: sin salto; la gravedad sigue (pendientes/bordes). En el aire se termina.
+    s.jumpBuffer = 0;
+    s.jumpHeld = hasButton(input.buttons, Buttons.JUMP);
+    s.coyote = 0;
+    if (!s.grounded) s.slide = 0;
+    else { slideVelocity(s, input, dt); s.slide = Math.max(0, (s.slide ?? 0) - dt); }
+    const g = SIMULATION.gravity * (s.vy < 0 ? PLAYER.fallGravityMultiplier : 1);
+    s.vy = Math.max(PLAYER.terminalVelocity, s.vy + g * dt);
+    if (s.grounded && s.vy < 0) s.vy = -2;
     return { jumped: false };
   }
   // Horizontal con aceleración (control total en suelo, reducido en el aire).
@@ -211,7 +259,8 @@ export function applyCollisionResult(
 }
 
 /** Estado de animación/locomoción derivado (lo pueden calcular también los clientes remotos). */
-export function deriveLocomotion(grounded: boolean, vx: number, vy: number, vz: number, crouched = false): Locomotion {
+export function deriveLocomotion(grounded: boolean, vx: number, vy: number, vz: number, crouched = false, action: 'slide' | 'vault' | null = null): Locomotion {
+  if (action) return action;
   if (!grounded) return vy > 0.5 ? 'jump' : 'fall';
   if (crouched) return 'crouch';
   const speed = Math.hypot(vx, vz);

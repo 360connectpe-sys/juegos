@@ -56,7 +56,7 @@ describe('mapa ampliado', () => {
 describe('objetos e inventario', () => {
   it('sin escudos; armas, munición, botiquines y el hacha', () => {
     expect(ITEM_KINDS.some((k) => k.includes('shield') || k.includes('escudo'))).toBe(false);
-    expect(new Set(ITEM_KINDS.map((k) => ITEMS[k].category))).toEqual(new Set(['tool', 'weapon', 'ammo', 'heal', 'attachment'])); // fase 14: mira x2
+    expect(new Set(ITEM_KINDS.map((k) => ITEMS[k].category))).toEqual(new Set(['tool', 'weapon', 'ammo', 'heal', 'attachment', 'resource'])); // fase 14: mira x2; fase 17: madera soltada
     expect(itemName({ kind: 'shotgun', qty: 1, rarity: 'epic' })).toBe('Escopeta épica');
   });
   it('5 huecos con el hacha permanente en el primero', () => {

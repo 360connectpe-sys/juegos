@@ -30,7 +30,9 @@ const memStore = () => {
 describe('ajustes guardados', () => {
   it('valores corruptos o manipulados vuelven a los de fábrica o se acotan', () => {
     expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
-    expect(parseSettings({ perspective: 'cenital', lookSensitivity: 99, aimSensitivity: -1, invertY: 'sí' })).toEqual({
+    expect(parseSettings({ perspective: 'cenital', lookSensitivity: 99, aimSensitivity: -1, invertY: 'sí', aimAssist: 7, autoPickup: 'no' })).toEqual({
+      aimAssist: 1,
+      autoPickup: true,
       perspective: 'isometric',
       lookSensitivity: 3,
       aimSensitivity: 0.2,
@@ -40,8 +42,8 @@ describe('ajustes guardados', () => {
   });
   it('guardar, cargar y restablecer', () => {
     const st = memStore();
-    saveSettings({ perspective: 'first', lookSensitivity: 1.5, aimSensitivity: 0.4, invertY: true }, st);
-    expect(loadSettings(st)).toEqual({ perspective: 'first', lookSensitivity: 1.5, aimSensitivity: 0.4, invertY: true });
+    saveSettings({ perspective: 'first', lookSensitivity: 1.5, aimSensitivity: 0.4, invertY: true, aimAssist: 0.5, autoPickup: true }, st);
+    expect(loadSettings(st)).toEqual({ perspective: 'first', lookSensitivity: 1.5, aimSensitivity: 0.4, invertY: true, aimAssist: 0.5, autoPickup: true });
     st.setItem(SETTINGS_KEY, '{roto');
     expect(loadSettings(st)).toEqual(DEFAULT_SETTINGS);
     saveSettings({ ...DEFAULT_SETTINGS, perspective: 'third' }, st);

@@ -15,7 +15,7 @@ import { isValidPlayerInput } from '@shared/inputValidation';
 import { packPlayer } from '@shared/netcodec';
 import { NET, type RosterEntry, type SnapshotMessage } from '@shared/protocol';
 import type { CharacterSnapshot } from '@shared/reconciliation';
-import { MatchState, type LineOfSight, type MatchEvent } from '@shared/match/MatchState';
+import { MatchState, parseInventoryOp, type LineOfSight, type MatchEvent } from '@shared/match/MatchState';
 import { CombatState, type AttackContext, type CombatEvent, type TargetPose } from '@shared/combat/CombatState';
 import { PoseHistory } from '@shared/combat/lagcomp';
 import { addItem } from '@shared/inventory';
@@ -49,6 +49,8 @@ export interface ServerPlayer {
   connected: boolean;
   /** Botón de interacción pulsado en la entrada anterior (detección de flanco). */
   interactHeld: boolean;
+  /** Fase 17: recogida automática de munición y madera (ajuste del jugador). */
+  autoPickup: boolean;
   /** Salto pulsado en la entrada anterior (abrir el paracaídas = flanco). */
   jumpHeld: boolean;
 }
@@ -106,6 +108,7 @@ export class ServerWorld {
     // Fase 16: cada cofre normal da además 10-20 de madera a quien lo abre.
     this.match.onChestOpened=(chest,by)=>{this.building.state.giveWood(by,chestWood(matchSeed,chest));};
     this.building.state.onBuild=id=>this.round.built(id);
+    this.match.woodBank = this.building.state.woodBank();
     this.combat.onRespawn = id => this.round.respawn(id);
     this.zombies = new ZombieDirector({
       physics, layout, combat: this.combat, round: this.round,
@@ -171,6 +174,27 @@ export class ServerWorld {
     this.match.selectSlot(id, 1);
   }
 
+  /**
+   * Fase 17: mover/soltar del inventario. Solo vivo y en tierra; la forma la valida
+   * `parseInventoryOp` y cantidades y existencias `MatchState.applyOp` (sin duplicar nada).
+   */
+  inventoryOp(id: string, message: unknown): boolean {
+    const p = this.players.get(id);
+    const op = parseInventoryOp(message);
+    if (!p || !op || !this.round.canFight(id) || this.combat.isDead(id)) return false;
+    const before = this.match.inventory(id);
+    const held = before?.slots[before.selected];
+    if (!this.match.applyOp(id, op, p.body.state.position)) return false;
+    const after = this.match.inventory(id);
+    if (after?.slots[after.selected] !== held || after?.selected !== before?.selected) this.combat.equipmentChanged(id);
+    return true;
+  }
+
+  setAutoPickup(id: string, on: unknown): void {
+    const p = this.players.get(id);
+    if (p && typeof on === 'boolean') p.autoPickup = on;
+  }
+
   /** Selección de hueco del inventario (mensaje validado por la sala). */
   selectSlot(id: string, slot: unknown): boolean {
     return this.match.selectSlot(id, slot);
@@ -210,6 +234,7 @@ export class ServerWorld {
       correctionDirty: true,
       connected: true,
       interactHeld: false,
+      autoPickup: true,
       jumpHeld: false,
     };
     this.players.set(id, player);
@@ -307,6 +332,9 @@ export class ServerWorld {
       }
       if (p.body.state.position.y < -20 && !this.combat.isDead(p.id)) this.combat.environmentalDamage(p.id, 100, p.body.state.position, this.tick, 'fall');
     }
+    // Fase 17: recogida automática (cada 3 ticks, posición autoritativa y línea de visión).
+    if (this.tick % 3 === 0) for (const p of this.players.values())
+      if (p.autoPickup && p.connected && this.round.canFight(p.id) && !this.combat.isDead(p.id)) this.match.autoCollect(p.id, p.body.state.position, this.los);
     this.zombies.step(dt, this.tick);
     this.physics.step();
     this.round.after(dt, this.tick);

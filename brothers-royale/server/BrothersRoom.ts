@@ -135,6 +135,15 @@ export class BrothersRoom extends Room {
       const p = this.world.players.get(client.sessionId);
       if (p && this.world.match.equipScope(p.id, message.equipped, p.body.state.position)) this.world.combat.equipmentChanged(p.id);
     });
+    // Fase 17: inventario (mover/soltar) y recogida automática; todo lo valida ServerWorld.
+    this.onMessage('inv', (client, message: unknown) => {
+      if (!this.countMessage(client) || !this.meta.get(client.sessionId)?.ready) return;
+      this.world.inventoryOp(client.sessionId, message);
+    });
+    this.onMessage('autoPickup', (client, message: { on?: unknown }) => {
+      if (!this.countMessage(client)) return;
+      this.world.setAutoPickup(client.sessionId, message?.on);
+    });
     this.onMessage('select', (client, message: { slot?: unknown }) => {
       if (!this.countMessage(client) || !this.meta.get(client.sessionId)?.ready) return;
       this.world.selectSlot(client.sessionId, message?.slot);

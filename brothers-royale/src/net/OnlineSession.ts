@@ -34,6 +34,7 @@ import type { Vitals } from '@shared/combat/CombatState';
 import type { ChestPlacement } from '@shared/world/layout';
 import type { NoticeCode } from '@shared/match/MatchState';
 import type { DamageEvent, PublicCombatEvent, PublicMatchEvent } from '@shared/protocol';
+import type { InventoryOp } from '@shared/match/MatchState';
 import { sanitizeRoomCode } from '@shared/session';
 import { SnapshotInterpolator } from './Interpolation';
 import { PredictionController } from './Prediction';
@@ -286,6 +287,9 @@ export class OnlineSession implements GameSession {
   }
 
   equipScope(equipped: boolean): void { if(this.info.status === 'connected') this.room.send('scope', {equipped}); }
+
+  inventoryOp(op: InventoryOp): void { if (this.info.status === 'connected') this.room.send('inv', op); }
+  setAutoPickup(on: boolean): void { if (this.info.status === 'connected') this.room.send('autoPickup', { on }); }
 
   selectSlot(slot: number): void {
     if (this.info.status === 'connected' && Number.isInteger(slot)) this.room.send('select', { slot });

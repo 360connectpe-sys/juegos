@@ -59,7 +59,7 @@ describe('fase 16 A: suministros aéreos', () => {
     s.reset(4); expect(s.drops.length + s.planes.length).toBe(0);
   });
   it('servidor: aterriza en un sitio válido, dos jugadores a la vez → una sola entrega; protocolo v13', async () => {
-    expect(PROTOCOL_VERSION).toBe(13);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(13);
     BattleRound.defaultTransport = false;
     const w = await ServerWorld.create(undefined, 21);
     BattleRound.defaultTransport = true;

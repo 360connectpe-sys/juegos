@@ -1,3 +1,4 @@
+import type { InventoryOp } from '@shared/match/MatchState';
 import { grantSupply, supplySpotFor } from '@shared/battle/supply';
 import { isClearSpawn } from '@shared/world/layout';
 import { terrainHeight } from '@shared/world/terrain';
@@ -112,7 +113,7 @@ export class OfflineSession implements GameSession {
       drop: (item, at) => this.state.dropLoot(item, at),
       giveWood: (id, n) => { building.state.giveWood(id, n); },
     }, matchSeed) : null;
-    if(building){this.state.onChestOpened=(chest,by)=>{building.state.giveWood(by,chestWood(matchSeed,chest));};building.state.onHarvest=(id,n)=>this.round.harvest(id,n);building.state.onBuild=id=>this.round.built(id);}
+    if(building){this.state.onChestOpened=(chest,by)=>{building.state.giveWood(by,chestWood(matchSeed,chest));};building.state.onHarvest=(id,n)=>this.round.harvest(id,n);building.state.onBuild=id=>this.round.built(id);this.state.woodBank=building.state.woodBank();}
     this.fight.onRespawn = id => this.round.respawn(id);
     this.fight.drain();
     this.ctx = {
@@ -187,6 +188,18 @@ export class OfflineSession implements GameSession {
     }
   }
 
+  inventoryOp(op: InventoryOp): void {
+    const before = this.state.inventory(this.localPlayerId);
+    const held = before?.slots[before.selected];
+    if (!this.round.canFight(this.localPlayerId) || this.fight.isDead(this.localPlayerId)) return;
+    if (!this.state.applyOp(this.localPlayerId, op, this.local.state.position)) return;
+    const after = this.state.inventory(this.localPlayerId);
+    if (after?.slots[after.selected] !== held || after?.selected !== before?.selected) this.fight.equipmentChanged(this.localPlayerId);
+    this.invalidate(); this.flush();
+  }
+  private autoPickup = true;
+  setAutoPickup(on: boolean): void { this.autoPickup = on; }
+
   selectSlot(slot: number): void {
     this.invalidate();
     this.state.selectSlot(this.localPlayerId, slot);
@@ -244,6 +257,9 @@ export class OfflineSession implements GameSession {
       else this.state.interact(this.localPlayerId, s.position, (a, b) => this.physics.lineOfSight(a, b));
     }
     this.interactHeld = interact;
+    // Fase 17: recogida automática, mismas reglas que el servidor (cada 3 ticks).
+    if (this.autoPickup && !dead && this.tickCount % 3 === 0 && this.round.canFight(this.localPlayerId))
+      this.state.autoCollect(this.localPlayerId, s.position, (a, b) => this.physics.lineOfSight(a, b));
     if (dead) this.fight.idle(this.localPlayerId, dt);
     else {
       const c = this.ctx;

@@ -347,6 +347,17 @@ export class BuildingState {
     if (after > before) { this.wood.set(id, after); this.touch(); }
     return after - before;
   }
+  /** Fase 17: retira madera (soltarla en el suelo). Devuelve lo retirado. */
+  takeWood(id: string, amount: number): number {
+    const have = this.wood.get(id) ?? 0, n = Math.min(have, Math.floor(amount));
+    if (!(n > 0)) return 0;
+    this.wood.set(id, have - n); this.touch();
+    return n;
+  }
+  /** Fase 17: banco de madera para MatchState (soltar/recoger sin duplicar). */
+  woodBank(): { give(id: string, n: number): number; take(id: string, n: number): number; has(id: string): number } {
+    return { give: (id, n) => this.giveWood(id, n), take: (id, n) => this.takeWood(id, n), has: (id) => this.wood.get(id) ?? 0 };
+  }
   hitTree(id: string, index: number, damage: number, axe: boolean): boolean {
     if (!this.wood.has(id) || !(damage > 0) || !(this.trees[index]! > 0)) return false;
     const actual = Math.min(this.trees[index]!, damage);
