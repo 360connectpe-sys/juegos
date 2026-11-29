@@ -1,3 +1,4 @@
+import { PickupIndex } from './PickupIndex';
 /**
  * Estado de la partida que NO es física: cofres, objetos en el suelo e
  * inventarios. Puro y determinista; lo ejecuta el servidor (autoridad) y,
@@ -109,12 +110,18 @@ export function findTarget(
 
 export class MatchState {
   readonly opened: boolean[];
-  readonly pickups = new Map<number, Pickup>();
+  readonly pickups = new PickupIndex();
   readonly inventories = new Map<string, Inventory>();
   /** Eventos pendientes de difundir (el llamador los vacía con `drain`). */
   private events: MatchEvent[] = [];
   private nextPickupId = 1;
   private readonly nearScratch: Pickup[] = [];
+  private readonly mergeScratch:Pickup[]=[];
+  private readonly ownerDrops=new Map<string,Set<number>>();
+  private repairCursor:Iterator<Pickup>|null=null;
+  private repairElapsed=0;
+  /** Visión entre pilas; evita consolidarlas a través de paredes. */
+  canMerge:LineOfSight|null=null;
   /** Fase 17: objetos soltados a mano (id → jugador), para no recogerlos solos al instante. */
   private readonly droppedBy = new Map<number, string>();
 
@@ -126,7 +133,7 @@ export class MatchState {
   }
 
   reset(ids: readonly string[]): void {
-    this.opened.fill(false); this.pickups.clear(); this.inventories.clear(); this.events = []; this.nextPickupId = 1; this.droppedBy.clear();
+    this.opened.fill(false); this.pickups.clear(); this.inventories.clear(); this.events = []; this.nextPickupId = 1; this.droppedBy.clear();this.ownerDrops.clear();this.repairCursor=null;this.repairElapsed=0;
     for (const id of ids) this.addPlayer(id);
   }
 
@@ -157,6 +164,7 @@ export class MatchState {
   removePlayer(id: string, at: Vec3): void {
     const inv = this.inventories.get(id);
     if (!inv) return;
+    for(const pid of this.ownerDrops.get(id)??[])this.clearDropper(pid);
     droppableItems(inv).forEach((item, i) => this.spawn(item, at, i));
     this.inventories.delete(id);
   }
@@ -222,7 +230,7 @@ export class MatchState {
       out.slots[op.slot] = null;
       if (out.selected === op.slot) out.selected = AXE_SLOT;
       this.setInventory(id, out);
-      this.droppedBy.set(this.spawn({ ...item }, feet, op.slot), id);
+      this.spawn({ ...item }, feet, op.slot, id);
       return true;
     }
     if (op.op === 'dropAmmo') {
@@ -231,12 +239,12 @@ export class MatchState {
       const out = clone(inv);
       out.ammo[op.kind] -= n;
       this.setInventory(id, out);
-      this.droppedBy.set(this.spawn({ kind: op.kind, qty: n }, feet, 5 + AMMO.indexOf(op.kind)), id);
+      this.spawn({ kind: op.kind, qty: n }, feet, 5 + AMMO.indexOf(op.kind), id);
       return true;
     }
     const n = this.woodBank?.take(id, op.qty) ?? 0;
     if (n <= 0) return false;
-    this.droppedBy.set(this.spawn({ kind: 'wood', qty: n }, feet, 8), id);
+    this.spawn({ kind: 'wood', qty: n }, feet, 8, id);
     return true;
   }
 
@@ -251,15 +259,14 @@ export class MatchState {
     const eye = { x: feet.x, y: feet.y + INTERACT.eye, z: feet.z };
     // Fase 17.1: sin copiar todos los objetos en cada llamada (8 jugadores × cada 3 ticks en el
     // servidor): primero los candidatos cercanos (pocos) y después se recogen.
-    const near = this.nearScratch; near.length = 0;
-    for (const p of this.pickups.values()) {
-      if (!isAutoPickup(p.item.kind) || Math.abs(p.x - feet.x) > 3 || Math.abs(p.z - feet.z) > 3) continue;
-      near.push(p);
+    // La protección de lo soltado se libera aunque el jugador se aleje fuera de la consulta.
+    for(const pid of this.ownerDrops.get(id)??[]){const p=this.pickups.get(pid);
+      if(!p||Math.hypot(p.x-feet.x,p.z-feet.z)>INTERACT.autoRelease)this.clearDropper(pid);
     }
+    const near=this.nearScratch;this.pickups.nearby(feet.x,feet.z,3,near);
     for (const p of near) {
+      if(!isAutoPickup(p.item.kind)||this.droppedBy.get(p.id)===id)continue;
       const dist = Math.hypot(p.x - feet.x, p.z - feet.z);
-      // Lo que uno mismo suelta no se le recoge solo hasta que se aleja (los demás sí pueden).
-      if (this.droppedBy.get(p.id) === id) { if (dist > INTERACT.autoRelease) this.droppedBy.delete(p.id); continue; }
       if (Math.abs(p.y - feet.y) > INTERACT.autoHeight || dist > INTERACT.autoRange) continue;
       if (p.item.kind === 'wood' ? (this.woodBank?.has(id) ?? 999) >= 999 : !canTake(this.inventories.get(id)!, p.item)) continue;
       if (los && !los(eye, { x: p.x, y: p.y + 0.25, z: p.z })) continue;
@@ -322,7 +329,7 @@ export class MatchState {
       const got = this.woodBank?.give(by, p.item.qty) ?? 0;
       if (got <= 0) { if (!silent) this.events.push({ type: 'notice', playerId: by, code: 'full' }); return false; }
       if (got < p.item.qty) { p.item = { kind: 'wood', qty: p.item.qty - got }; this.events.push({ type: 'pickupUpdated', pickup: { ...p, item: { ...p.item } } }); }
-      else { this.pickups.delete(pickupId); this.droppedBy.delete(pickupId); this.events.push({ type: 'pickupRemoved', id: pickupId }); }
+      else { this.pickups.delete(pickupId); this.clearDropper(pickupId); this.events.push({ type: 'pickupRemoved', id: pickupId }); }
       return true;
     }
     const r = addItem(inv, p.item);
@@ -337,7 +344,7 @@ export class MatchState {
       this.events.push({ type: 'pickupUpdated', pickup: { ...p, item: { ...p.item } } });
     } else {
       this.pickups.delete(pickupId);
-      this.droppedBy.delete(pickupId);
+      this.clearDropper(pickupId);
       this.events.push({ type: 'pickupRemoved', id: pickupId });
     }
     if (r.dropped) this.spawn(r.dropped, feet, 0);
@@ -352,9 +359,9 @@ export class MatchState {
     if (item.qty > 0 && ITEMS[item.kind]) this.addPickup(item, at, origin);
   }
 
-  private spawn(item: ItemStack, at: Vec3, i: number): number {
+  private spawn(item: ItemStack, at: Vec3, i: number, owner?:string): number {
     const a = i * 2.4;
-    return this.addPickup(item, { x: at.x + Math.cos(a) * 0.6, y: at.y, z: at.z + Math.sin(a) * 0.6 }, at);
+    return this.addPickup(item, { x: at.x + Math.cos(a) * 0.6, y: at.y, z: at.z + Math.sin(a) * 0.6 }, at, owner);
   }
 
   /**
@@ -367,29 +374,45 @@ export class MatchState {
    * Fase 17.1: recupera objetos que hayan quedado atrapados (p. ej. una construcción nueva encima):
    * los recoloca con la misma validación. Devuelve cuántos movió.
    */
-  relocateStuck(stuck: (p: Pickup) => boolean): number {
-    if (!this.placeItem) return 0;
-    let n = 0;
-    for (const p of this.pickups.values()) {
-      if (!stuck(p)) continue;
-      // Atrapado: no hay origen visible fiable; basta suelo y hueco libre lo más cerca posible.
-      const q = this.placeItem({ x: p.x, y: p.y, z: p.z }, { x: p.x, y: p.y, z: p.z }, false);
-      if (!q || (Math.hypot(q.x - p.x, q.z - p.z) < 0.05 && Math.abs(q.y - p.y) < 0.05)) continue;
-      p.x = round(q.x); p.y = round(q.y); p.z = round(q.z);
-      this.events.push({ type: 'pickupUpdated', pickup: { ...p, item: { ...p.item } } });
-      n++;
-    }
-    return n;
+  private clearDropper(id:number):void {
+    const owner=this.droppedBy.get(id);if(owner===undefined)return;
+    this.droppedBy.delete(id);const drops=this.ownerDrops.get(owner);drops?.delete(id);if(!drops?.size)this.ownerDrops.delete(owner);
+  }
+  private markDrop(id:number,owner:string):void {
+    this.droppedBy.set(id,owner);let drops=this.ownerDrops.get(owner);
+    if(!drops){drops=new Set();this.ownerDrops.set(owner,drops);}drops.add(id);
+  }
+  private moveStuck(p:Pickup,stuck:(p:Pickup)=>boolean):number {
+    if(!this.placeItem||!stuck(p))return 0;
+    const q=this.placeItem({x:p.x,y:p.y,z:p.z},{x:p.x,y:p.y,z:p.z},false);
+    if(!q||(Math.hypot(q.x-p.x,q.z-p.z)<.05&&Math.abs(q.y-p.y)<.05))return 0;
+    p.x=round(q.x);p.y=round(q.y);p.z=round(q.z);this.pickups.set(p.id,p);
+    this.events.push({type:'pickupUpdated',pickup:{...p,item:{...p.item}}});return 1;
+  }
+  /** Pasada completa solo para llamadas explícitas/pruebas; el tick usa el presupuesto de abajo. */
+  relocateStuck(stuck:(p:Pickup)=>boolean):number {
+    let n=0;for(const p of this.pickups.values())n+=this.moveStuck(p,stuck);return n;
+  }
+  /** Una pasada cada 5 s, repartida: como máximo dos objetos consultan Rapier por tick. */
+  repairStep(dt:number,stuck:(p:Pickup)=>boolean):number {
+    this.repairElapsed+=dt;
+    if(!this.repairCursor){if(this.repairElapsed<5-1e-9)return 0;this.repairElapsed=0;this.repairCursor=this.pickups.values();}
+    let moved=0;
+    for(let i=0;i<2;i++){const next=this.repairCursor.next();if(next.done){this.repairCursor=null;break;}moved+=this.moveStuck(next.value,stuck);}
+    return moved;
   }
 
-  private addPickup(item: ItemStack, desired: Vec3, origin: Vec3 = desired): number {
+  private addPickup(item: ItemStack, desired: Vec3, origin: Vec3 = desired, owner?:string): number {
     const at = (this.placeItem && this.placeItem(desired, origin)) || desired;
     // Fase 17.1: munición y madera del mismo tipo muy juntas se agrupan (menos objetos que dibujar,
     // recorrer y sincronizar; mismas unidades: no se pierde ni se duplica nada).
     if (ITEMS[item.kind].category === 'ammo' || item.kind === 'wood') {
-      for (const p of this.pickups.values()) {
+      this.pickups.nearby(at.x,at.z,.9,this.mergeScratch);
+      for (const p of this.mergeScratch) {
+        if(this.droppedBy.get(p.id)!==owner)continue;
         if (p.item.kind !== item.kind || Math.hypot(p.x - at.x, p.z - at.z) > 0.9 || Math.abs(p.y - at.y) > 0.5) continue;
         if (p.item.qty + item.qty > ITEMS[item.kind].stack) continue;
+        if(this.canMerge&&!this.canMerge({x:at.x,y:at.y+.3,z:at.z},{x:p.x,y:p.y+.3,z:p.z}))continue;
         p.item = { ...p.item, qty: p.item.qty + item.qty };
         this.events.push({ type: 'pickupUpdated', pickup: { ...p, item: { ...p.item } } });
         return p.id;
@@ -397,6 +420,7 @@ export class MatchState {
     }
     const pickup: Pickup = { id: this.nextPickupId++, item: { ...item }, x: round(at.x), y: round(at.y), z: round(at.z) };
     this.pickups.set(pickup.id, pickup);
+    if(owner!==undefined)this.markDrop(pickup.id,owner);
     this.events.push({ type: 'pickupAdded', pickup: { ...pickup, item: { ...pickup.item } } });
     return pickup.id;
   }

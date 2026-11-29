@@ -301,14 +301,21 @@ export class BrothersRoom extends Room {
     const events = this.world.drainMatchEvents();
     if (events.length === 0) return;
     const pub: PublicMatchEvent[] = [];
+    // El inventario es un snapshot completo: varias recogidas del mismo tick solo
+    // necesitan transmitir el último. Los eventos públicos y avisos se conservan.
+    const inventories = new Map<string, Extract<(typeof events)[number], {type:'inventory'}>>();
     for (const e of events) {
       if (isPublicMatchEvent(e)) pub.push(e);
+      else if(e.type==='inventory')inventories.set(e.playerId,e);
       else {
         const client = this.clients.find((c) => c.sessionId === e.playerId);
         if (!client || !this.meta.get(client.sessionId)?.ready) continue;
-        if (e.type === 'inventory') client.send('inventory', e.inventory);
-        else client.send('notice', { code: e.code });
+        client.send('notice', { code: e.code });
       }
+    }
+    for(const [id,e] of inventories){
+      const client=this.clients.find(c=>c.sessionId===id);
+      if(client&&this.meta.get(id)?.ready)client.send('inventory',e.inventory);
     }
     if (pub.length === 0) return;
     const notReady = this.clients.filter((c) => !this.meta.get(c.sessionId)?.ready);
