@@ -157,15 +157,60 @@ function placeSmallHouses(seed: number, terrain: TerrainParams): { houses: Place
     }
     return false;
   };
-  // Cada sector intenta primero un sitio ideal y, si no lo hay, uno aceptable: así
-  // ninguna zona del mapa se queda sin casas.
-  for (let k = 0; k < count; k++) {
-    const fixed = required[k];
-    if (!tryPlace(k, count, false, fixed)) tryPlace(k, count, true, fixed);
+  // Fase 17.1: reparto equilibrado. Ocho anclas alrededor del pueblo central (N, S, E, O y
+  // diagonales, a ~31-34 m) y, para cada una, el sitio válido más cercano en espiral (suelo firme,
+  // fuera del agua y separado de las demás casas). Las casas que sobran (hasta 12) van al hueco
+  // más grande entre las ya colocadas. Mismo terreno, mismo tamaño de mapa.
+  const anchors: { x: number; z: number }[] = [];
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + (rng() - 0.5) * 0.25;
+    const r = k % 2 === 0 ? 31 : 34;
+    anchors.push({ x: Math.cos(a) * r, z: Math.sin(a) * r });
   }
-  // Un diseño obligatorio que no cupo en su sector se intenta en cualquier otro.
+  const placeNear = (ax: number, az: number, fixed?: BuildingVariant, minGap = 15, edge: number = MAP.houseEdge): boolean => {
+    for (let ring = 0; ring <= 18; ring += 2) {
+      const steps = ring === 0 ? 1 : Math.max(6, Math.round(ring * 1.6));
+      const off = rng() * Math.PI * 2;
+      for (let q = 0; q < steps; q++) {
+        const a = off + (q / steps) * Math.PI * 2;
+        const x = ax + Math.cos(a) * ring, z = az + Math.sin(a) * ring;
+        const variant: BuildingVariant = fixed ?? BUILDING_VARIANTS[Math.floor(rng() * BUILDING_VARIANTS.length)]!;
+        const radius = footprint(variant);
+        if (Math.hypot(x, z) < MAP.houseRing.min - 2) continue; // el pueblo central queda libre
+        if (Math.max(Math.abs(x), Math.abs(z)) + radius * (isExtra(variant) ? 1.4 : 1.8) > edge) continue;
+        const base = villageHeight(x, z, terrain);
+        if (base < (edge > MAP.houseEdge ? 0.45 : 0.25)) continue;
+        if (zones.some((o) => Math.hypot(o.x - x, o.z - z) < Math.max((o.radius + radius) * 1.3 + 2, minGap))) continue;
+        const palette = Math.floor(rng() * 4);
+        const def = isExtra(variant) ? createExtraDef(variant, SMALL_HOUSE_PALETTES[palette]!) : createSmallHouseDef(variant, palette);
+        zones.push({ x, z, radius, base: Math.max(base, 0.25) });
+        houses.push({ def, x, y: Math.max(base, 0.25), z, rotationY: Math.atan2(-x, -z) });
+        return true;
+      }
+    }
+    return false;
+  };
+  // Las mismas 9 casas que repartía el generador anterior con esta semilla (no se añaden edificios).
+  const target = Math.max(count, 9);
+  for (let k = 0; k < anchors.length && houses.length < target; k++) placeNear(anchors[k]!.x, anchors[k]!.z, required[k]);
+  // Extras: en el hueco mayor (punto candidato más alejado de todas las casas y del pueblo).
+  for (let extra = 0; houses.length < target && extra < 8; extra++) {
+    const gaps: { x: number; z: number; d: number }[] = [];
+    for (let k = 0; k < 96; k++) {
+      const a = (k / 96) * Math.PI * 2, r = MAP.houseRing.min + (k % 5) * 5;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (villageHeight(x, z, terrain) < 0.25) continue;
+      gaps.push({ x, z, d: Math.min(...zones.map((o) => Math.hypot(o.x - x, o.z - z))) });
+    }
+    gaps.sort((p, q) => q.d - p.d); 
+    // Los huecos junto a la costa admiten casa si hay suelo firme (no arena): límite 50 m.
+    if (!gaps.slice(0, 8).some((g) => g.d > 16 && placeNear(g.x, g.z, undefined, 14, 50))) break;
+  }
+  // Diseños obligatorios que no cupieron en su ancla: cerca de otra ancla y, si no, con la
+  // colocación por sectores anterior (relajada). Igual para completar el mínimo de casas.
+  for (const v of required) for (let k = 0; !houses.some((h) => variantOf(h) === v) && k < 16; k++) placeNear(anchors[k % 8]!.x * 0.9, anchors[k % 8]!.z * 0.9, v, 12);
   for (const v of required) for (let k = 0; !houses.some((h) => variantOf(h) === v) && k < 64; k++) tryPlace(k, 16, true, v);
-  // Si algún sector no tenía sitio, se completa el mínimo relajando condiciones.
+  for (let k = 0; houses.length < MAP.minHouses && k < 16; k++) placeNear(anchors[k % 8]!.x, anchors[k % 8]!.z, undefined, 11);
   for (let k = 0; houses.length < MAP.minHouses && k < 64; k++) tryPlace(k, 16, true);
   return { houses, zones };
 }
@@ -231,16 +276,24 @@ export function generateWorldLayout(opts: LayoutOptions = {}): WorldLayout {
   const tower = structures[1]!;
   addChest(tower.x, tower.y + TOWER.height, tower.z - 0.4, tower.rotationY, 'tower');
   const rngC = createRng(seed ^ 0xc4e57);
-  for (let i = 0, tries = 0; i < MAP.outsideChests && tries < 2000; tries++) {
-    const a = rngC() * Math.PI * 2;
-    const r = randRange(rngC, 14, 48);
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    const y = terrainHeight(x, z, terrain);
-    if (y < 0.3 || Math.abs(terrainHeight(x + 1, z, terrain) - terrainHeight(x - 1, z, terrain)) > 0.6) continue;
-    if (structures.some((st) => Math.hypot(x - st.x, z - st.z) < st.def.clearRadius + 1.5)) continue;
-    if (chests.some((c) => c.where === 'outside' && Math.hypot(c.x - x, c.z - z) < 12)) continue;
-    addChest(x, y, z, rngC() * Math.PI * 2, 'outside');
+  // Fase 17.1: cada cofre exterior elige, entre varios candidatos válidos, el más alejado de TODOS
+  // los cofres ya puestos (casas incluidas): sin zonas vacías ni zonas con demasiado botín.
+  for (let i = 0, tries = 0; i < MAP.outsideChests && tries < 40; tries++) {
+    let best: { x: number; y: number; z: number; d: number } | null = null;
+    for (let c = 0; c < 24; c++) {
+      const a = rngC() * Math.PI * 2;
+      const r = randRange(rngC, 14, 48);
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const y = terrainHeight(x, z, terrain);
+      if (y < 0.3 || Math.abs(terrainHeight(x + 1, z, terrain) - terrainHeight(x - 1, z, terrain)) > 0.6) continue;
+      if (structures.some((st) => Math.hypot(x - st.x, z - st.z) < st.def.clearRadius + 1.5)) continue;
+      const d = Math.min(...chests.map((q) => Math.hypot(q.x - x, q.z - z)));
+      if (d < 9) continue;
+      if (!best || d > best.d) best = { x, y, z, d };
+    }
+    if (!best) continue;
+    addChest(best.x, best.y, best.z, rngC() * Math.PI * 2, 'outside');
     i++;
   }
 
@@ -258,6 +311,8 @@ export function generateWorldLayout(opts: LayoutOptions = {}): WorldLayout {
     // Fase 15: la zona de aparición queda despejada y la densidad depende del sector
     // (bosque denso, campo y pueblo intermedios, claro abierto casi sin árboles).
     if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 4.5) continue;
+    // Fase 17.1: explanada abierta al sur del pueblo (combate y construcción; ya estaba libre).
+    if (Math.abs(x) < 3.5 && z > 6 && z < 20) continue;
     const sector = sectorAt(x, z, seed);
     if (rng() > TREE_DENSITY[sector]) continue;
     if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < minTreeGap)) continue;

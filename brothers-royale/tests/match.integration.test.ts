@@ -124,10 +124,15 @@ describe('partida con 6 jugadores: cofres, botín e inventarios sincronizados', 
     // El que se va suelta lo suyo: los demás lo ven aparecer en el suelo.
     const leaver = holders[0]!;
     const before = clients[1 === clients.indexOf(leaver) ? 0 : 1]!;
-    const pickupsBefore = before.session.match.pickups.size;
+    // Fase 17.1: sin recogida automática (si no, los que se quedan lo recogen al instante) y contando
+    // unidades en el suelo (la munición cercana del mismo tipo se agrupa en un solo objeto).
+    for (const c of clients) c.session.setAutoPickup(false);
+    await play(clients, 2, () => false);
+    const groundQty = () => [...before.session.match.pickups.values()].reduce((n, p) => n + p.item.qty, 0);
+    const pickupsBefore = groundQty();
     leaver.session.dispose();
-    for (let i = 0; i < 60 && before.session.match.pickups.size === pickupsBefore; i++) await play(clients.filter((c) => c !== leaver), 1, () => false);
-    expect(before.session.match.pickups.size).toBeGreaterThan(pickupsBefore);
+    for (let i = 0; i < 60 && groundQty() === pickupsBefore; i++) await play(clients.filter((c) => c !== leaver), 1, () => false);
+    expect(groundQty()).toBeGreaterThan(pickupsBefore);
     expect(room.world.match.totals()).toEqual(totalLoot);
 
     // Elegir hueco: lo valida el servidor y solo cambia el inventario propio.

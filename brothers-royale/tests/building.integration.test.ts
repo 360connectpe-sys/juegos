@@ -60,7 +60,8 @@ it('ocho jugadores recolectan, construyen, disparan y destruyen, y reconectan co
       for (let z = -24; z <= 24 && !candidate; z+=3) for (let x = -24; x<=24 && !candidate; x+=3) {
         if (placed.some(r => Math.hypot(r.x-x,r.z-z)<7.5)) continue;
         const r: BuildRequest = { kind: BUILD_KINDS[i%4]!, x, z, y: terrainHeight(x,z,world.layout.terrain), rotation: 0 };
-        if (world.building.state.canPlace(p.id,r,{ x,y:r.y,z:z+5 })) candidate=r;
+        // Fase 17.1: a nivel con el jugador (el ángulo de disparo de la prueba supone el mismo suelo).
+        if (Math.abs(terrainHeight(x,z+5,world.layout.terrain)-r.y) < 0.3 && world.building.state.canPlace(p.id,r,{ x,y:r.y,z:z+5 })) candidate=r;
       }
       expect(candidate, 'Debe haber suelo libre para la fixture').not.toBeNull();
       const r=candidate!;

@@ -85,8 +85,9 @@ describe('fase 12: zombis autoritativos', () => {
     try {
       w.round.start();
       for (let t = 0; t < 100; t++) tick(); // fin de la protección al empezar
-      place('p0', 20, 20); place('p1', -30, -30);
-      const zid = w.zombies.spawnAt(26, 20)!;
+      // Fase 17.1: claro junto al pueblo (el punto anterior queda ahora junto a una casa redistribuida).
+      place('p0', -12, 10); place('p1', -30, -30);
+      const zid = w.zombies.spawnAt(-6, 10)!;
       expect(zid).toBeTruthy();
       const hps: number[] = [];
       for (let t = 0; t < 30 * 8; t++) { tick(); hps.push(w.combat.hp('p0')); }

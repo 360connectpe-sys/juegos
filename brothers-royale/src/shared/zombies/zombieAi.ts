@@ -7,7 +7,7 @@
 import type { ItemStack } from '../items';
 import { rotateXZ } from '../math';
 import type { Vec3 } from '../types';
-import { insideState, type PlacedPrefab } from '../world/prefab';
+import { insideState, worldToLocal, type PlacedPrefab } from '../world/prefab';
 
 export const ZOMBIE = {
   hp: 40,
@@ -69,6 +69,32 @@ const toWorld = (p: PlacedPrefab, x: number, y: number, z: number): Vec3 => {
 };
 const flat = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
+/**
+ * Fase 17.1: rodeo de la casa. Si el zombi está detrás o al lado (fuera), primero sale hacia el
+ * lateral y luego avanza por ese lado hasta la fachada de la puerta: sin quedarse frotando la
+ * pared trasera (mínimo local). null = ya está del lado de la puerta.
+ */
+function aroundTo(b: PlacedPrefab, door: { x: number; z: number }, from: Vec3): Vec3 | null {
+  const zone = b.def.interior;
+  if (!zone) return null;
+  const l = worldToLocal(b, from.x, from.y, from.z);
+  const m = 1.3;
+  // Eje de la fachada con la puerta: (a = eje frontal, c = eje lateral).
+  const onZ = door.z > zone.max.z || door.z < zone.min.z;
+  const a = onZ ? l.z : l.x, c = onZ ? l.x : l.z;
+  const aMin = onZ ? zone.min.z : zone.min.x, aMax = onZ ? zone.max.z : zone.max.x;
+  const cMin = onZ ? zone.min.x : zone.min.z, cMax = onZ ? zone.max.x : zone.max.z;
+  const f = (onZ ? door.z : door.x) > aMax ? 1 : -1;
+  const front = f > 0 ? aMax : aMin;
+  if ((a - front) * f >= -0.2) return null;
+  const local = (av: number, cv: number) => (onZ ? toWorld(b, cv, 0, av) : toWorld(b, av, 0, cv));
+  if (c > cMin - m * 0.6 && c < cMax + m * 0.6) {
+    const side = c >= (cMin + cMax) / 2 ? cMax + m : cMin - m;
+    return local(a, side);
+  }
+  return local(front + f * m, c);
+}
+
 /** Edificio en el que está un punto: dentro (interior) o encima (tejado/azotea transitable). */
 export function buildingAt(buildings: readonly PlacedPrefab[], p: Vec3): { b: PlacedPrefab; level: 'lower' | 'upper' | 'top' } | null {
   for (const b of buildings) {
@@ -114,6 +140,8 @@ export function nextWaypoint(buildings: readonly PlacedPrefab[], from: Vec3, tar
       // Si el pie de la escalera está dentro y el zombi fuera, primero la puerta.
       if (!zLevel && insideState(t.b, pts[0]!.x, pts[0]!.y + 0.1, pts[0]!.z) !== 'outside') {
         const door = toWorld(t.b, nav.door.x, 0, nav.door.z), inside = toWorld(t.b, nav.inside.x, 0, nav.inside.z);
+        const around = flat(from, inside) > 1.2 ? aroundTo(t.b, nav.door, from) : null;
+        if (around) return around;
         return flat(from, door) > 1.2 && flat(from, inside) > 1.2 ? door : inside;
       }
       // Tramo del recorrido sobre el que está (distancia horizontal al segmento y altura
@@ -137,6 +165,8 @@ export function nextWaypoint(buildings: readonly PlacedPrefab[], from: Vec3, tar
     // Entrar: delante de la puerta y después dentro.
     const door = toWorld(t.b, nav.door.x, 0, nav.door.z), inside = toWorld(t.b, nav.inside.x, 0, nav.inside.z);
     if (flat(from, inside) < 1.2) return target;
+    const around = aroundTo(t.b, nav.door, from);
+    if (around) return around;
     return flat(from, door) > 1.2 ? door : inside;
   }
   return target;
