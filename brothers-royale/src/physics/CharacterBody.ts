@@ -308,7 +308,7 @@ export class CharacterBody {
     return {
       position: { ...this.state.position },
       motor: { ...this.motor },
-      modifiers: { ...this.modifiers },
+      modifiers: { ...this.modifiers, ...(this.modifiers.descent?{descent:{...this.modifiers.descent}}:{}) },
       velocity: { ...this.state.velocity },
       locomotion: this.state.locomotion,
       lastProcessedSeq: this.state.lastProcessedSeq,
@@ -348,7 +348,7 @@ export class CharacterBody {
   restore(snap: CharacterSnapshot): void {
     this.motor = { ...snap.motor };
     this.applyShape();
-    this.modifiers = { ...snap.modifiers };
+    this.modifiers = { ...snap.modifiers, ...(snap.modifiers.descent?{descent:{...snap.modifiers.descent}}:{}) };
     this.setFeet(snap.position);
     this.state.velocity = { ...snap.velocity };
     this.state.locomotion = snap.locomotion;

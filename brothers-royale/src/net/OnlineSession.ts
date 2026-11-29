@@ -250,8 +250,8 @@ export class OnlineSession implements GameSession {
   }
 
   /** Fase 17.1: correcciones evitadas / aplicadas (diagnóstico). */
-  get reconcileStats(): { skipped: number; replayed: number; pending: number } {
-    return { skipped: this.prediction.skipped, replayed: this.prediction.replayed, pending: this.prediction.history.size };
+  get reconcileStats(): { skipped: number; replayed: number; replayTicks:number; pending: number } {
+    return { skipped: this.prediction.skipped, replayed: this.prediction.replayed, replayTicks:this.prediction.replayTicks, pending: this.prediction.history.size };
   }
 
   // --- GameSession -----------------------------------------------------------

@@ -17,24 +17,24 @@ export interface CharacterSnapshot {
   lastProcessedSeq: number;
 }
 
-const near = (a: number | undefined, b: number | undefined, eps: number): boolean => Math.abs((a ?? 0) - (b ?? 0)) <= eps;
-
-/**
- * Fase 17.1: ¿el estado autoritativo coincide con lo que el cliente ya predijo para esa misma
- * entrada? Si coincide, la reconciliación no necesita restaurar ni re-simular (antes se
- * re-simulaban todas las entradas pendientes en CADA corrección aunque la diferencia fuera 0).
- * Compara posición, velocidad, motor (incl. deslizamiento/superación) y modificadores.
- */
-export function sameCharacterState(p: CharacterSnapshot, a: CharacterSnapshot): boolean {
-  const P = 0.005, V = 0.02, T = 1e-3;
-  const pm = p.motor, am = a.motor, pf = p.modifiers, af = a.modifiers;
-  return near(p.position.x, a.position.x, P) && near(p.position.y, a.position.y, P) && near(p.position.z, a.position.z, P)
-    && near(pm.vx, am.vx, V) && near(pm.vy, am.vy, V) && near(pm.vz, am.vz, V) && near(pm.yaw, am.yaw, 1e-3)
-    && pm.grounded === am.grounded && !!pm.crouched === !!am.crouched && pm.jumpHeld === am.jumpHeld
-    && near(pm.coyote, am.coyote, T) && near(pm.jumpBuffer, am.jumpBuffer, T)
-    && near(pm.slide, am.slide, T) && near(pm.slideCd, am.slideCd, T) && !!pm.crouchHeld === !!am.crouchHeld && !!pm.crouchLock === !!am.crouchLock && !!pm.sprintHeld === !!am.sprintHeld
-    && near(pm.vault, am.vault, T) && near(pm.vaultLeft, am.vaultLeft, P)
-    && !!pf.frozen === !!af.frozen && pf.air === af.air && pf.canJump === af.canJump && pf.canSprint === af.canSprint
-    && pf.speedMultiplier === af.speedMultiplier && pf.faceMovement === af.faceMovement
-    && (pf.descent?.radius ?? -1) === (af.descent?.radius ?? -1) && (pf.descent?.x ?? 0) === (af.descent?.x ?? 0) && (pf.descent?.z ?? 0) === (af.descent?.z ?? 0);
+/** Tabla exhaustiva: añadir estado al motor obliga a decidir cómo compararlo aquí. */
+const MOTOR_FIELDS:Record<keyof Required<MotorState>,'number'|'boolean'>={
+  vx:'number',vy:'number',vz:'number',yaw:'number',grounded:'boolean',coyote:'number',jumpBuffer:'number',jumpHeld:'boolean',
+  crouched:'boolean',slide:'number',slideCd:'number',crouchHeld:'boolean',crouchLock:'boolean',sprintHeld:'boolean',
+  vault:'number',vaultTop:'number',vaultDx:'number',vaultDz:'number',vaultLeft:'number',
+};
+const equalNumber=(a:number|undefined,b:number|undefined):boolean=>Number.isFinite(a??0)&&Number.isFinite(b??0)&&(a??0)===(b??0);
+/** Solo se omite una restauración si TODO el estado determinista coincide, sin tolerancias. */
+export function sameCharacterState(p:CharacterSnapshot,a:CharacterSnapshot):boolean {
+  if(p.lastProcessedSeq!==a.lastProcessedSeq||p.locomotion!==a.locomotion)return false;
+  if(!equalNumber(p.position.x,a.position.x)||!equalNumber(p.position.y,a.position.y)||!equalNumber(p.position.z,a.position.z)
+    ||!equalNumber(p.velocity.x,a.velocity.x)||!equalNumber(p.velocity.y,a.velocity.y)||!equalNumber(p.velocity.z,a.velocity.z))return false;
+  for(const name in MOTOR_FIELDS){const k=name as keyof MotorState;
+    if(MOTOR_FIELDS[k]==='boolean'){if(Boolean(p.motor[k])!==Boolean(a.motor[k]))return false;}
+    else if(!equalNumber(p.motor[k] as number|undefined,a.motor[k] as number|undefined))return false;
+  }
+  const pf=p.modifiers,af=a.modifiers;
+  return !!pf.frozen===!!af.frozen&&pf.air===af.air&&pf.canJump===af.canJump&&pf.canSprint===af.canSprint
+    &&pf.speedMultiplier===af.speedMultiplier&&pf.faceMovement===af.faceMovement&&!!pf.descent===!!af.descent
+    &&(!pf.descent||!!af.descent&&equalNumber(pf.descent.radius,af.descent.radius)&&equalNumber(pf.descent.x,af.descent.x)&&equalNumber(pf.descent.z,af.descent.z));
 }
