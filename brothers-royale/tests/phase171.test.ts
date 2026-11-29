@@ -146,3 +146,19 @@ describe('fase 17.1 C: agachado inteligente', () => {
     low.ph.dispose();
   });
 });
+
+import { DiagLog } from '@/game/diagLog';
+describe('fase 17.1 F: registro de diagnóstico', () => {
+  it('búfer circular acotado e informe con eventos y muestras', () => {
+    const log = new DiagLog();
+    for (let i = 0; i < 400; i++) log.sample({ t: i, fps: 60 - (i % 7), avg: 58, low: 40, ms: 16.6, cpu: 3, dc: 14, tri: 30000, pr: 1, q: 'normal/normal', pickups: 3, colliders: 420, fx: 0, voices: 1, animated: 2, zombies: 1, supplies: 0 });
+    for (let i = 0; i < 200; i++) log.event('drop', '150 ms', i);
+    log.event('supply', 'caja abierta', 300); log.event('chest', 'cofre 2', 301);
+    expect(log.size).toBe(DiagLog.SAMPLES);
+    const r = log.report({ build: 'x', protocolo: 15 });
+    expect(r).toContain('caídas graves: 200');
+    expect(r).toContain('suministros abiertos: 1');
+    expect(r.split('\n').filter((l) => /^\d+,\d+,58,/.test(l))).toHaveLength(DiagLog.SAMPLES);
+    expect(r.split('\n').filter((l) => /,drop,/.test(l)).length).toBeLessThanOrEqual(DiagLog.EVENTS);
+  });
+});

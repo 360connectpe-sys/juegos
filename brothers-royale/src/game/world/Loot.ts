@@ -155,7 +155,7 @@ const categoryOf = (item: ItemStack): Category => {
  * para verse; se recolocan como mucho unas decenas por frame.
  */
 export class PickupView {
-  static readonly CAPACITY = 192;
+  static readonly CAPACITY = 256;
   readonly meshes: Record<Category, InstancedMesh>;
   private readonly slots: Record<Category, number[]> = { weapon: [], ammo: [], heal: [], attachment: [] };
   private readonly where = new Map<number, { cat: Category; index: number; p: Pickup }>();

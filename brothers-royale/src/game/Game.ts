@@ -33,6 +33,7 @@ import { Color, PerspectiveCamera, Frustum, Matrix4, Sphere, type Group, type Ob
 import { BlobShadows, disposeAvatarResources, PlayerAvatar } from './entities/PlayerAvatar';
 import { Vector3 } from 'three';
 import { AIM_ASSIST, aimAssistFactor } from './combat/aimAssist';
+import { DiagLog } from './diagLog';
 import { impactMaterial } from './combat/impactMaterial';
 import type { InventoryOp } from '@shared/match/MatchState';
 import { moveToWorld, type CameraMode } from '@/engine/camera/cameraMath';
@@ -388,6 +389,7 @@ export class Game {
     this.airView = new AirView(this.quality.shadows); scene.add(this.airView.planes, this.airView.chutes);
     this.zombieView = new ZombieView(this.quality.shadows); scene.add(this.zombieView.mesh);
     this.supplyView = new SupplyView(); scene.add(this.supplyView.mesh);
+    this.supplyView.onOpened = () => { if (this.diagOn) this.diagLog.event('supply', 'caja abierta', this.diagClock()); };
     this.buildingView = new BuildingView(layout.trees, trees);
     this.buildingView.onDamage=p=>{this.overlay?.structures.damage(p);this.playAt('hitWood',p);};
     this.buildingView.onRemove=id=>this.overlay?.structures.remove(id);
@@ -1272,6 +1274,7 @@ export class Game {
     switch (e.type) {
       case 'chestOpened': {
         this.chestView?.setOpened(e.chestId, true);
+        if (this.diagOn) this.diagLog.event('chest', `cofre ${e.chestId}`, this.diagClock());
         const c = this.session?.match.chests[e.chestId];
         if (c) this.playAt('pickup', c);
         break;
@@ -1371,8 +1374,29 @@ export class Game {
   diagnostics() {
     const f = this.engine.frameInfo();
     return { fps: f.fps, avgFps: f.avgFps, low1Fps: f.low1Fps, cpuMs: f.cpuMs, frameMs: f.frameMs, worstMs: f.worstMs, drawCalls: f.drawCalls, triangles: f.triangles, pixelRatio: f.pixelRatio, ...this.qualityState,
-      animated: this.animatedCount, remotes: this.remotes.size, zombies: this.zombieView?.mesh.count ?? 0 };
+      animated: this.animatedCount, remotes: this.remotes.size, zombies: this.zombieView?.mesh.count ?? 0,
+      // Fase 17.1: objetos, colliders, efectos, voces de audio y suministros activos.
+      pickups: this.session?.match.pickups.size ?? 0, colliders: this.physics?.world.colliders.len() ?? 0, fx: this.fx.active,
+      voices: this.sound.activeVoices, supplies: this.session?.battle?.drops?.length ?? 0, logged: this.diagLog.size };
   }
+
+  /** Fase 17.1: registro local de diagnóstico (solo con el panel activado). */
+  readonly diagLog = new DiagLog();
+  private diagOn = false;
+  private diagT0 = typeof performance !== 'undefined' ? performance.now() : 0;
+  private diagClock(): number { return ((typeof performance !== 'undefined' ? performance.now() : 0) - this.diagT0) / 1000; }
+  setDiagnostics(on: boolean): void {
+    this.diagOn = on;
+    this.engine.onDiag = on ? (kind, detail) => this.diagLog.event(kind, detail, this.diagClock()) : null;
+  }
+  /** Una muestra (1 Hz desde el panel). */
+  diagSample(): void {
+    if (!this.diagOn) return;
+    const d = this.diagnostics();
+    this.diagLog.sample({ t: this.diagClock(), fps: d.fps, avg: Math.round(d.avgFps), low: Math.round(d.low1Fps), ms: d.frameMs, cpu: d.cpuMs, dc: d.drawCalls, tri: d.triangles, pr: d.pixelRatio,
+      q: `${d.selected}/${d.effective}`, pickups: d.pickups, colliders: d.colliders, fx: d.fx, voices: d.voices, animated: d.animated, zombies: d.zombies, supplies: d.supplies });
+  }
+  diagReport(header: Record<string, string | number>): string { return this.diagLog.report(header); }
   /** Calidad elegida por el jugador (Ajustes) y efectiva (puede ser una bajada automática). */
   private selectedTier: QualityTier = 'normal';
   get qualityState(): { selected: QualityTier; effective: QualityTier; automatic: boolean } {
@@ -1385,6 +1409,7 @@ export class Game {
     this.applyQuality(tier, false);
   }
   private applyQuality(tier: QualityTier, automatic: boolean): void {
+    if (this.diagOn) this.diagLog.event('quality', `${tier}${automatic ? ' (automática)' : ''}`, this.diagClock());
     this.engine.autoReduced = automatic;
     if (tier === this.quality.tier) return;
     const q = buildQuality(tier, window.devicePixelRatio || 1, this.isTouch);

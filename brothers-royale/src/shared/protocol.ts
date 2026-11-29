@@ -27,8 +27,10 @@ import type { PlayerInput } from './types';
  * v12 (fase 15.2): agachado más alto (cápsula 1,3 m, caja de impacto −0,40 m); mismo formato de mensajes.
  * v14 (fase 17): locomociones slide/vault, motor con deslizamiento/superación, inventario (mover/soltar
  *     cantidades), recogida automática y origen del daño.
+ * v15 (fase 17.1): cabeza ×1,2 (DamageEvent.head, tope 78), motor con sprintHeld (agachado
+ *     inteligente), suministros con arma, códigos de sala de 6 dígitos y mapa redistribuido.
  */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 /** Nombre de la sala registrada en el servidor. */
 export const ROOM_NAME = 'brothers';

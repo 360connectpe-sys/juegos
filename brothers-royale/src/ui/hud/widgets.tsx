@@ -439,7 +439,9 @@ export function ConstructionWidget({ game, counter = false }: { game: Game | nul
     if (!game) return;
     const timer = window.setInterval(() => setUi(previous => {
       const next = game.buildingUi;
-      return JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
+      // Fase 17.1: comparación campo a campo (antes JSON.stringify ×2 cada 100 ms por widget).
+      const same = !!previous && previous.open === next.open && previous.kind === next.kind && previous.rotation === next.rotation && previous.level === next.level && previous.wood === next.wood && previous.valid === next.valid && previous.holding === next.holding;
+      return same ? previous : next;
     }), 100);
     return () => window.clearInterval(timer);
   }, [game]);

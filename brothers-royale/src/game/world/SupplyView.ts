@@ -40,6 +40,8 @@ export class SupplyView {
   private landedPrev = new Map<number, { x: number; y: number; z: number; yaw: number }>();
   private landedNow = new Map<number, { x: number; y: number; z: number; yaw: number }>();
   private lastElapsed = 0;
+  /** Fase 17.1: aviso al diagnóstico cuando una caja aterrizada desaparece (abierta o tormenta). */
+  onOpened: (() => void) | null = null;
 
   update(drops: readonly SupplyDrop[] | undefined, elapsed: number, air: AirView | null): void {
     let n = 0;
@@ -59,7 +61,7 @@ export class SupplyView {
       else this.landedNow.set(d.id, { x: d.x, y: h.y, z: d.z, yaw: d.id * 1.3 });
     }
     // Una caja que estaba en el suelo y desaparece se ha abierto (o la tormenta la ha eliminado).
-    for (const [id, c] of this.landedPrev) if (!this.landedNow.has(id) && this.opening.length < SUPPLY.maxActive) this.opening.push({ ...c, t: 0 });
+    for (const [id, c] of this.landedPrev) if (!this.landedNow.has(id) && this.opening.length < SUPPLY.maxActive) { this.opening.push({ ...c, t: 0 }); this.onOpened?.(); }
     [this.landedPrev, this.landedNow] = [this.landedNow, this.landedPrev];
     for (let i = this.opening.length - 1; i >= 0; i--) {
       const o = this.opening[i]!;

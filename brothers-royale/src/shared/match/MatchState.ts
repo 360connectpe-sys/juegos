@@ -114,6 +114,7 @@ export class MatchState {
   /** Eventos pendientes de difundir (el llamador los vacía con `drain`). */
   private events: MatchEvent[] = [];
   private nextPickupId = 1;
+  private readonly nearScratch: Pickup[] = [];
   /** Fase 17: objetos soltados a mano (id → jugador), para no recogerlos solos al instante. */
   private readonly droppedBy = new Map<number, string>();
 
@@ -248,8 +249,14 @@ export class MatchState {
     if (!inv) return 0;
     let n = 0;
     const eye = { x: feet.x, y: feet.y + INTERACT.eye, z: feet.z };
-    for (const p of [...this.pickups.values()]) {
-      if (!isAutoPickup(p.item.kind)) continue;
+    // Fase 17.1: sin copiar todos los objetos en cada llamada (8 jugadores × cada 3 ticks en el
+    // servidor): primero los candidatos cercanos (pocos) y después se recogen.
+    const near = this.nearScratch; near.length = 0;
+    for (const p of this.pickups.values()) {
+      if (!isAutoPickup(p.item.kind) || Math.abs(p.x - feet.x) > 3 || Math.abs(p.z - feet.z) > 3) continue;
+      near.push(p);
+    }
+    for (const p of near) {
       const dist = Math.hypot(p.x - feet.x, p.z - feet.z);
       // Lo que uno mismo suelta no se le recoge solo hasta que se aleja (los demás sí pueden).
       if (this.droppedBy.get(p.id) === id) { if (dist > INTERACT.autoRelease) this.droppedBy.delete(p.id); continue; }

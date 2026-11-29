@@ -3,6 +3,7 @@ import type { Game } from '@/game/Game';
 import { QUALITY_LABEL } from '@/engine/quality';
 import { PROTOCOL_VERSION } from '@shared/protocol';
 import { RUNNING_BUILD } from './PwaUpdate';
+import { serverInfo } from '@/net/config';
 
 const KEY = 'br.diag.v1';
 /** Fase 15.2: panel de diagnóstico desactivado por defecto (preferencia local aparte). */
@@ -19,10 +20,24 @@ export function saveDiagnostics(on: boolean): void {
  */
 export function DiagnosticsPanel({ game }: { game: Game }) {
   const [d, setD] = useState(() => game.diagnostics());
+  const [copied, setCopied] = useState('');
   useEffect(() => {
-    const t = window.setInterval(() => setD(game.diagnostics()), 500);
-    return () => window.clearInterval(t);
+    // Fase 17.1: con el panel activo se registra una muestra por segundo (búfer local de 5 min).
+    game.setDiagnostics(true);
+    let n = 0;
+    const t = window.setInterval(() => { setD(game.diagnostics()); if (++n % 2 === 0) game.diagSample(); }, 500);
+    return () => { window.clearInterval(t); game.setDiagnostics(false); };
   }, [game]);
+  const copy = async () => {
+    const text = game.diagReport({ build: RUNNING_BUILD, protocolo: PROTOCOL_VERSION, servidor: serverInfo.protocol ?? 'sin comprobar',
+      navegador: navigator.userAgent, pantalla: `${screen.width}×${screen.height} @${devicePixelRatio}`, pwa: matchMedia('(display-mode: standalone)').matches ? 'sí' : 'no', fecha: new Date().toISOString() });
+    try { await navigator.clipboard.writeText(text); setCopied('Informe copiado'); }
+    catch {
+      // Sin portapapeles (p. ej. sin permiso): se descarga como archivo de texto.
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = 'brothers-royale-diagnostico.txt'; a.click(); setCopied('Informe descargado');
+    }
+    window.setTimeout(() => setCopied(''), 2000);
+  };
   return (
     <div className="diag" aria-label="Diagnóstico de rendimiento">
       <span>{Math.round(d.fps)} FPS · media {Math.round(d.avgFps)} · 1 % low {Math.round(d.low1Fps)}</span>
@@ -31,7 +46,9 @@ export function DiagnosticsPanel({ game }: { game: Game }) {
       <span>Pixel ratio {d.pixelRatio.toFixed(2)}</span>
       <span>Personajes animados {d.animated}/{d.remotes} · zombis dibujados {d.zombies}</span>
       <span>Calidad {QUALITY_LABEL[d.selected]} → efectiva {QUALITY_LABEL[d.effective]}{d.automatic ? ' (auto)' : ''}</span>
-      <span>Build {RUNNING_BUILD} · v{PROTOCOL_VERSION}</span>
+      <span>Objetos {d.pickups} · colliders {d.colliders} · efectos {d.fx} · voces {d.voices} · suministros {d.supplies}</span>
+      <span>Build {RUNNING_BUILD} · v{PROTOCOL_VERSION} · registro {d.logged}/300</span>
+      <button type="button" className="diag__copy" onClick={() => void copy()}>{copied || 'Copiar informe'}</button>
     </div>
   );
 }

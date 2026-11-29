@@ -82,6 +82,8 @@ export class Engine {
   private cpuAccum = 0;
   private fps = 0;
   private frameMs = 0;
+  /** Fase 17.1: eventos para el registro de diagnóstico (solo si está activado). */
+  onDiag: ((kind: 'drop' | 'resolution', detail: string) => void) | null = null;
   private readonly frameTimes = new Float32Array(600);
   private ftIdx = 0;
   private ftCount = 0;
@@ -187,6 +189,8 @@ export class Engine {
 
     this.fpsAccum += dt;
     this.fpsFrames++;
+    // Fase 17.1: caída grave (frame > 100 ms con la pestaña visible) para el registro de diagnóstico.
+    if (dt > 0.1 && dt < 5) this.onDiag?.('drop', `${Math.round(dt * 1000)} ms`);
     if (dt > 0 && dt < 1) { this.frameTimes[this.ftIdx] = dt; this.ftIdx = (this.ftIdx + 1) % this.frameTimes.length; this.ftCount = Math.min(this.ftCount + 1, this.frameTimes.length); }
     this.worstAccum = Math.max(this.worstAccum, dt);
 
@@ -198,6 +202,7 @@ export class Engine {
       if (newRatio !== null) {
         this.renderer.setPixelRatio(newRatio);
         this.resize();
+        this.onDiag?.('resolution', `×${newRatio.toFixed(2)}`);
       }
       if (this.adaptive.windows !== windows) {
         const verdict = this.governor.feed(this.quality.tier, this.adaptive.lastP90Ms, this.adaptive.targetFps, this.renderer.getPixelRatio(), this.quality.minPixelRatio, this.quality.pixelRatio, this.autoReduced);
