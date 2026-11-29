@@ -220,8 +220,7 @@ export class MatchState {
       out.slots[op.slot] = null;
       if (out.selected === op.slot) out.selected = AXE_SLOT;
       this.setInventory(id, out);
-      this.droppedBy.set(this.nextPickupId, id);
-      this.spawn({ ...item }, feet, op.slot);
+      this.droppedBy.set(this.spawn({ ...item }, feet, op.slot), id);
       return true;
     }
     if (op.op === 'dropAmmo') {
@@ -230,14 +229,12 @@ export class MatchState {
       const out = clone(inv);
       out.ammo[op.kind] -= n;
       this.setInventory(id, out);
-      this.droppedBy.set(this.nextPickupId, id);
-      this.spawn({ kind: op.kind, qty: n }, feet, 5 + AMMO.indexOf(op.kind));
+      this.droppedBy.set(this.spawn({ kind: op.kind, qty: n }, feet, 5 + AMMO.indexOf(op.kind)), id);
       return true;
     }
     const n = this.woodBank?.take(id, op.qty) ?? 0;
     if (n <= 0) return false;
-    this.droppedBy.set(this.nextPickupId, id);
-    this.spawn({ kind: 'wood', qty: n }, feet, 8);
+    this.droppedBy.set(this.spawn({ kind: 'wood', qty: n }, feet, 8), id);
     return true;
   }
 
@@ -280,7 +277,7 @@ export class MatchState {
     const fz = Math.cos(c.yaw);
     rollChestLoot(this.matchSeed, chestId).forEach((item, i, all) => {
       const lateral = (i - (all.length - 1) / 2) * 0.55;
-      this.addPickup(item, { x: c.x + fx * 0.95 + fz * lateral, y: c.y, z: c.z + fz * 0.95 - fx * lateral });
+      this.addPickup(item, { x: c.x + fx * 0.95 + fz * lateral, y: c.y, z: c.z + fz * 0.95 - fx * lateral }, { x: c.x + fx * 0.7, y: c.y, z: c.z + fz * 0.7 });
     });
   }
 
@@ -343,19 +340,57 @@ export class MatchState {
    * Fase 12: botín de un zombi en el suelo. Única excepción, junto con abrir un cofre, a la
    * conservación de `totals()` (se crea un objeto nuevo).
    */
-  dropLoot(item: ItemStack, at: Vec3): void {
-    if (item.qty > 0 && ITEMS[item.kind]) this.addPickup(item, at);
+  dropLoot(item: ItemStack, at: Vec3, origin: Vec3 = at): void {
+    if (item.qty > 0 && ITEMS[item.kind]) this.addPickup(item, at, origin);
   }
 
-  private spawn(item: ItemStack, at: Vec3, i: number): void {
+  private spawn(item: ItemStack, at: Vec3, i: number): number {
     const a = i * 2.4;
-    this.addPickup(item, { x: at.x + Math.cos(a) * 0.6, y: at.y, z: at.z + Math.sin(a) * 0.6 });
+    return this.addPickup(item, { x: at.x + Math.cos(a) * 0.6, y: at.y, z: at.z + Math.sin(a) * 0.6 }, at);
   }
 
-  private addPickup(item: ItemStack, at: Vec3): void {
+  /**
+   * Fase 17.1: colocación segura de objetos (la autoridad la conecta a la física): suelo válido,
+   * sin paredes/muebles/construcciones y visible desde `origin`. Sin física (pruebas puras), tal cual.
+   */
+  placeItem: ((desired: Vec3, origin: Vec3, requireSight?: boolean) => Vec3 | null) | null = null;
+
+  /**
+   * Fase 17.1: recupera objetos que hayan quedado atrapados (p. ej. una construcción nueva encima):
+   * los recoloca con la misma validación. Devuelve cuántos movió.
+   */
+  relocateStuck(stuck: (p: Pickup) => boolean): number {
+    if (!this.placeItem) return 0;
+    let n = 0;
+    for (const p of this.pickups.values()) {
+      if (!stuck(p)) continue;
+      // Atrapado: no hay origen visible fiable; basta suelo y hueco libre lo más cerca posible.
+      const q = this.placeItem({ x: p.x, y: p.y, z: p.z }, { x: p.x, y: p.y, z: p.z }, false);
+      if (!q || (Math.hypot(q.x - p.x, q.z - p.z) < 0.05 && Math.abs(q.y - p.y) < 0.05)) continue;
+      p.x = round(q.x); p.y = round(q.y); p.z = round(q.z);
+      this.events.push({ type: 'pickupUpdated', pickup: { ...p, item: { ...p.item } } });
+      n++;
+    }
+    return n;
+  }
+
+  private addPickup(item: ItemStack, desired: Vec3, origin: Vec3 = desired): number {
+    const at = (this.placeItem && this.placeItem(desired, origin)) || desired;
+    // Fase 17.1: munición y madera del mismo tipo muy juntas se agrupan (menos objetos que dibujar,
+    // recorrer y sincronizar; mismas unidades: no se pierde ni se duplica nada).
+    if (ITEMS[item.kind].category === 'ammo' || item.kind === 'wood') {
+      for (const p of this.pickups.values()) {
+        if (p.item.kind !== item.kind || Math.hypot(p.x - at.x, p.z - at.z) > 0.9 || Math.abs(p.y - at.y) > 0.5) continue;
+        if (p.item.qty + item.qty > ITEMS[item.kind].stack) continue;
+        p.item = { ...p.item, qty: p.item.qty + item.qty };
+        this.events.push({ type: 'pickupUpdated', pickup: { ...p, item: { ...p.item } } });
+        return p.id;
+      }
+    }
     const pickup: Pickup = { id: this.nextPickupId++, item: { ...item }, x: round(at.x), y: round(at.y), z: round(at.z) };
     this.pickups.set(pickup.id, pickup);
     this.events.push({ type: 'pickupAdded', pickup: { ...pickup, item: { ...pickup.item } } });
+    return pickup.id;
   }
 
   /** Total de unidades por tipo en el mundo (suelo + inventarios), para pruebas de no duplicación. */

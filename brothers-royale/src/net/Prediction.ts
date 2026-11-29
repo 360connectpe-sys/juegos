@@ -54,13 +54,20 @@ export class InputHistory {
 export class PredictionController<S> {
   readonly history: InputHistory;
   private lastPredictedSeq = -1;
+  /** Fase 17.1: estado predicho tras cada entrada (anillo por seq) y reconciliaciones evitadas. */
+  private readonly predicted: { seq: number; state: S | null }[];
+  skipped = 0;
+  replayed = 0;
 
   constructor(
     private readonly sim: Predictable<S>,
     private readonly dt: number,
     capacity = 128,
+    /** Si el estado autoritativo coincide con el predicho, no se restaura ni se re-simula. */
+    private readonly same: ((predicted: S, authoritative: S) => boolean) | null = null,
   ) {
     this.history = new InputHistory(capacity);
+    this.predicted = Array.from({ length: capacity }, () => ({ seq: -1, state: null }));
   }
 
   /** Aplica localmente una entrada nueva (predicción). */
@@ -70,11 +77,15 @@ export class PredictionController<S> {
     this.history.push(accepted);
     this.lastPredictedSeq = accepted.seq;
     this.sim.step(accepted, this.dt);
+    if (this.same) { const slot = this.predicted[accepted.seq % this.predicted.length]!; slot.seq = accepted.seq; slot.state = this.sim.snapshot(); }
   }
 
   /** Corrige con el estado del servidor y re-simula lo pendiente. Devuelve cuántos ticks re-simuló. */
   reconcile(authoritative: S, lastProcessedSeq: number): number {
     this.history.acknowledge(lastProcessedSeq);
+    const slot = this.same ? this.predicted[((lastProcessedSeq % this.predicted.length) + this.predicted.length) % this.predicted.length] : undefined;
+    if (slot && slot.seq === lastProcessedSeq && slot.state && this.same!(slot.state, authoritative)) { this.skipped++; return 0; }
+    this.replayed++;
     this.sim.restore(authoritative);
     let n = 0;
     for (const input of this.history.pending()) {

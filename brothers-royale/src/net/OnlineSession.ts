@@ -7,7 +7,7 @@ import { validRound } from '@shared/battle/validation';
 import type { BuildingWorld } from '@/physics/BuildingWorld';
 import type { BuildingSnapshot, BuildRequest } from '@shared/building/BuildingState';
 import { Client, type Room } from '@colyseus/sdk';
-import { wakeServer } from './config';
+import { announceProtocol, ProtocolMismatchError, serverProtocol } from './config';
 import { CharacterBody } from '@/physics/CharacterBody';
 import type { PhysicsWorld } from '@/physics/PhysicsWorld';
 import { SIMULATION } from '@shared/constants';
@@ -33,6 +33,7 @@ import { fullVitals, isValidCombatEvent, isValidDamageEvent, isValidVitals, type
 import type { Vitals } from '@shared/combat/CombatState';
 import type { ChestPlacement } from '@shared/world/layout';
 import type { NoticeCode } from '@shared/match/MatchState';
+import { sameCharacterState } from '@shared/reconciliation';
 import type { DamageEvent, PublicCombatEvent, PublicMatchEvent } from '@shared/protocol';
 import type { InventoryOp } from '@shared/match/MatchState';
 import { sanitizeRoomCode } from '@shared/session';
@@ -147,7 +148,7 @@ export class OnlineSession implements GameSession {
     const name = welcome.roster.find((r) => r.id === welcome.playerId)?.name ?? 'Jugador';
     this.body = new CharacterBody(physics, welcome.playerId, name, welcome.state.position);
     this.body.restore(welcome.state);
-    this.prediction = new PredictionController(this.body, SIMULATION.fixedDt);
+    this.prediction = new PredictionController(this.body, SIMULATION.fixedDt, 128, sameCharacterState);
     for (const r of welcome.roster) this.roster.set(r.netId, r);
     this.list.push(this.body.state);
     this.info = { status: 'connected', roomId: welcome.roomId, code: welcome.code, players: welcome.roster.length, rtt: 0, correction: 0 };
@@ -157,8 +158,13 @@ export class OnlineSession implements GameSession {
   static async connect(opts: OnlineOptions): Promise<OnlineSession> {
     opts.signal?.throwIfAborted();
     // Instancias gratuitas dormidas: primero se despiertan (GET /health), luego se cuenta el plazo de unión.
-    await wakeServer(opts.url, 75_000, opts.signal);
+    // Fase 17.1: se comprueba el protocolo ANTES de entrar (mensaje claro y actualización de la PWA).
+    const serverProto = await serverProtocol(opts.url, 75_000, opts.signal);
     opts.signal?.throwIfAborted();
+    if (serverProto !== null && serverProto !== PROTOCOL_VERSION) {
+      announceProtocol(serverProto, PROTOCOL_VERSION);
+      throw new ProtocolMismatchError(serverProto, PROTOCOL_VERSION);
+    }
     const timeout = opts.timeoutMs ?? 8000;
     const client = new Client(opts.url);
     const code=opts.mode==='create'?(opts.visibility==='private'?newRoomCode():''):sanitizeRoomCode(opts.code);
@@ -166,7 +172,12 @@ export class OnlineSession implements GameSession {
     let expired = false;
     const joining = opts.mode==='create'?client.create(ROOM_NAME,join):opts.mode==='join'?client.join(ROOM_NAME,join):client.joinOrCreate(ROOM_NAME, join);
     void joining.then((late) => { if (expired) void late.leave(true).catch(() => undefined); }, () => undefined);
-    const room = await withTimeout(joining, timeout, 'No se pudo conectar al servidor')
+    const room = await withTimeout(joining, timeout, 'No se pudo conectar al servidor').catch((e: unknown) => {
+      // El servidor rechaza la unión por protocolo (p. ej. /health inaccesible por CORS): mismo aviso.
+      const m = /protocolo distinta \(servidor (\d+)\)/.exec(e instanceof Error ? e.message : String(e));
+      if (m) { announceProtocol(Number(m[1]), PROTOCOL_VERSION); throw new ProtocolMismatchError(Number(m[1]), PROTOCOL_VERSION); }
+      throw e;
+    })
       .catch((error) => { expired = true; throw friendlyJoinError(error); });
     room.reconnection.minUptime = 0;
     room.reconnection.maxDelay = 2000;
@@ -178,7 +189,7 @@ export class OnlineSession implements GameSession {
       new Promise<WelcomeMessage>((resolve, reject) => {
         room.onMessage('welcome', (w: WelcomeMessage) => {
           if (session) return session.onWelcome(w); // reconexión
-          if (w.protocol !== PROTOCOL_VERSION) return reject(new Error('Versión de protocolo distinta'));
+          if (w.protocol !== PROTOCOL_VERSION) { announceProtocol(w.protocol, PROTOCOL_VERSION); return reject(new ProtocolMismatchError(w.protocol, PROTOCOL_VERSION)); }
           if (w.seed !== opts.seed) return reject(new Error('El servidor usa otro mapa'));
           resolve(w);
         });
@@ -227,6 +238,11 @@ export class OnlineSession implements GameSession {
     session.startPing();
     session.emit();
     return session;
+  }
+
+  /** Fase 17.1: correcciones evitadas / aplicadas (diagnóstico). */
+  get reconcileStats(): { skipped: number; replayed: number; pending: number } {
+    return { skipped: this.prediction.skipped, replayed: this.prediction.replayed, pending: this.prediction.history.size };
   }
 
   // --- GameSession -----------------------------------------------------------
@@ -383,7 +399,7 @@ export class OnlineSession implements GameSession {
     this.ticksSinceSnapshot = 0;
     this.roster.clear();
     for (const r of w.roster) this.roster.set(r.netId, r);
-    this.prediction = new PredictionController(this.body, SIMULATION.fixedDt);
+    this.prediction = new PredictionController(this.body, SIMULATION.fixedDt, 128, sameCharacterState);
     this.body.restore(w.state);
     this.lastSentSeq = Math.max(this.lastSentSeq, w.state.lastProcessedSeq);
     this.info.players = this.roster.size;

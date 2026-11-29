@@ -114,6 +114,7 @@ export class OfflineSession implements GameSession {
       giveWood: (id, n) => { building.state.giveWood(id, n); },
     }, matchSeed) : null;
     if(building){this.state.onChestOpened=(chest,by)=>{building.state.giveWood(by,chestWood(matchSeed,chest));};building.state.onHarvest=(id,n)=>this.round.harvest(id,n);building.state.onBuild=id=>this.round.built(id);this.state.woodBank=building.state.woodBank();}
+    this.state.placeItem = (d, o, sight) => physics.itemSpot(d, o, sight);
     this.fight.onRespawn = id => this.round.respawn(id);
     this.fight.drain();
     this.ctx = {
@@ -253,11 +254,12 @@ export class OfflineSession implements GameSession {
     const interact = hasButton(move.buttons, Buttons.INTERACT);
     if (interact && !this.interactHeld && this.round.canFight(this.localPlayerId)) {
       const supply = this.round.openSupply(this.localPlayerId, s.position);
-      if (supply) grantSupply(this.localPlayerId, supply, (id, n) => { this.building?.state.giveWood(id, n); }, (item, at) => this.state.dropLoot(item, at));
+      if (supply) grantSupply(this.localPlayerId, supply, (id, n) => { this.building?.state.giveWood(id, n); }, (item, at, o) => this.state.dropLoot(item, at, o));
       else this.state.interact(this.localPlayerId, s.position, (a, b) => this.physics.lineOfSight(a, b));
     }
     this.interactHeld = interact;
     // Fase 17: recogida automática, mismas reglas que el servidor (cada 3 ticks).
+    if (this.tickCount % 150 === 75) this.state.relocateStuck((q) => !this.physics.isFree({ x: q.x, y: q.y + 0.32, z: q.z }, 0.18));
     if (this.autoPickup && !dead && this.tickCount % 3 === 0 && this.round.canFight(this.localPlayerId))
       this.state.autoCollect(this.localPlayerId, s.position, (a, b) => this.physics.lineOfSight(a, b));
     if (dead) this.fight.idle(this.localPlayerId, dt);

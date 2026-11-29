@@ -9,12 +9,16 @@ import type { WeaponKind } from '@shared/items';
 
 export type SoundName = WeaponKind | 'axe' | 'hit' | 'kill' | 'hurt' | 'reload' | 'empty' | 'heal' | 'impact' | 'zombie' | 'sniperReload' | 'chop' | 'pickup'
   // Fase 17: pasos, aterrizaje, impactos por material y golpe a construcciones.
-  | 'step' | 'zombieStep' | 'land' | 'hitWood' | 'hitStone' | 'hitDirt' | 'hitMetal';
+  | 'step' | 'zombieStep' | 'land' | 'headshot' | 'hitWood' | 'hitStone' | 'hitDirt' | 'hitMetal';
 
-interface Voice {
+interface Channel {
+  out: GainNode;
+  panner: StereoPannerNode | null;
+  filter: BiquadFilterNode;
+  noiseGain: GainNode;
+  toneGain: GainNode;
   end: number;
   name: SoundName;
-  release():void;
 }
 
 /** Parámetros de cada sonido: ruido filtrado y/o tono con envolvente. Datos, no código. */
@@ -38,6 +42,8 @@ const PRESETS: Record<SoundName, { noise: number; tone: number; freq: number; fi
   /** Fase 15 (H7): golpe de madera al talar y recogida de objetos/madera. */
   chop: { noise: 0.8, tone: 0.6, freq: 140, filter: 700, decay: 0.12, gain: 0.4 },
   pickup: { noise: 0, tone: 1, freq: 880, filter: 0, decay: 0.12, gain: 0.22 },
+  /** Fase 17.1: confirmación de impacto en la cabeza (más aguda que «hit»). */
+  headshot: { noise: 0, tone: 1, freq: 1750, filter: 0, decay: 0.08, gain: 0.26 },
   step: { noise: 0.7, tone: 0, freq: 0, filter: 520, decay: 0.05, gain: 0.16 },
   zombieStep: { noise: 0.6, tone: 0.3, freq: 55, filter: 380, decay: 0.08, gain: 0.18 },
   land: { noise: 0.8, tone: 0.4, freq: 70, filter: 450, decay: 0.12, gain: 0.3 },
@@ -62,7 +68,6 @@ export class SoundFx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
-  private voices: Voice[] = [];
   private _volume = 0.7;
   private readonly unlock = () => this.ensure(true);
   private readonly onVisible = () => { if (typeof document === 'undefined' || document.visibilityState === 'visible') this.ensure(false); };
@@ -166,65 +171,88 @@ export class SoundFx {
    * Reproduce un sonido. `distance` (m) atenúa y `pan` (-1..1) lo coloca a
    * izquierda/derecha. Si no hay audio disponible, no hace nada.
    */
+  /**
+   * Fase 17.1: canales reutilizables (salida, panorámica, filtro y mezcla creados UNA vez). Cada
+   * sonido solo crea sus fuentes de un solo uso (1-2 nodos en vez de 5-8): en Safari/iOS crear y
+   * desechar decenas de nodos por segundo (pasos, impactos) carga el hilo de audio y el GC.
+   */
+  private channels: Channel[] = [];
+  /** Diagnóstico: sonidos reproducidos y nodos creados desde el inicio. */
+  played = 0;
+  nodesCreated = 0;
+  get activeVoices(): number { const now = this.ctx?.currentTime ?? 0; let n = 0; for (const c of this.channels) if (c.end > now) n++; return n; }
+
+  private channel(now: number): Channel | null {
+    const ctx = this.ctx!;
+    for (const c of this.channels) if (c.end <= now) return c;
+    if (this.channels.length >= SoundFx.MAX_VOICES) return null;
+    const out = ctx.createGain(); out.gain.value = 0;
+    const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    const filter = ctx.createBiquadFilter(); filter.type = 'lowpass';
+    const noiseGain = ctx.createGain(), toneGain = ctx.createGain();
+    filter.connect(noiseGain).connect(out);
+    toneGain.connect(out);
+    if (panner) out.connect(panner).connect(this.master!); else out.connect(this.master!);
+    this.nodesCreated += panner ? 5 : 4;
+    const c: Channel = { out, panner, filter, noiseGain, toneGain, end: 0, name: 'impact' };
+    this.channels.push(c);
+    return c;
+  }
+
+  /**
+   * Reproduce un sonido. `distance` (m) atenúa y `pan` (-1..1) lo coloca a
+   * izquierda/derecha. Si no hay audio disponible, no hace nada.
+   */
   play(name: SoundName, distance = 0, pan = 0): void {
     const ctx = this.ctx;
     if (!ctx || !this.master || !this.noise || this._volume <= 0) return;
     if (ctx.state !== 'running') { this.ensure(false); return; }
     const now = ctx.currentTime;
-    this.voices = this.voices.filter((v) => {if(v.end>now)return true;v.release();return false;});
-    if (this.voices.length >= SoundFx.MAX_VOICES) return;
     if (distance > (MAX_DISTANCE[name] ?? 90)) return;
     const cap = PER_KIND[name];
-    if (cap !== undefined) { let n = 0; for (const v of this.voices) if (v.name === name && ++n >= cap) return; }
+    if (cap !== undefined) { let n = 0; for (const c of this.channels) if (c.end > now && c.name === name && ++n >= cap) return; }
     const p = PRESETS[name];
     const att = 1 / (1 + distance / 12);
     if (att < 0.04) return;
-    const nodes:AudioNode[]=[];
-    let remaining=Number(p.noise>0)+Number(p.tone>0),released=false;
-    const release=()=>{if(released)return;released=true;for(const n of nodes)n.disconnect?.();nodes.length=0;};
-    const ended=()=>{remaining--;if(remaining<=0)release();};
-    const track=<T extends AudioNode>(n:T):T=>{nodes.push(n);return n;};
-    const out = track(ctx.createGain());
-    out.gain.setValueAtTime(p.gain * att, now);
-    out.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
-    let tail: AudioNode = out;
-    if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
-      const panner = track(ctx.createStereoPanner());
-      panner.pan.value = Math.max(-1, Math.min(1, pan));
-      out.connect(panner);
-      tail = panner;
-    }
-    tail.connect(this.master);
+    const ch = this.channel(now);
+    if (!ch) return;
+    ch.name = name;
+    ch.end = now + p.decay + 0.03;
+    const g = ch.out.gain;
+    g.cancelScheduledValues?.(now);
+    g.setValueAtTime(p.gain * att, now);
+    g.exponentialRampToValueAtTime(0.0001, now + p.decay);
+    g.setValueAtTime(0, now + p.decay + 0.01);
+    if (ch.panner) ch.panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), now);
+    this.played++;
     if (p.noise > 0) {
-      const src = track(ctx.createBufferSource());
-      src.onended=ended;
+      const src = ctx.createBufferSource();
+      this.nodesCreated++;
       src.buffer = this.noise;
-      const f = track(ctx.createBiquadFilter());
-      f.type = 'lowpass';
-      f.frequency.value = p.filter;
-      const g = track(ctx.createGain());
-      g.gain.value = p.noise;
-      src.connect(f).connect(g).connect(out);
+      ch.filter.frequency.setValueAtTime(p.filter, now);
+      ch.noiseGain.gain.setValueAtTime(p.noise, now);
+      src.connect(ch.filter);
+      src.onended = () => { src.disconnect(); src.onended = null; };
       src.start(now, Math.random() * 0.2, p.decay + 0.02);
-    }
+    } else ch.noiseGain.gain.setValueAtTime(0, now);
     if (p.tone > 0) {
-      const osc = track(ctx.createOscillator());
-      osc.onended=ended;
-      osc.type = name === 'heal' || name === 'kill' || name === 'hit' || name === 'pickup' ? 'sine' : 'triangle';
+      const osc = ctx.createOscillator();
+      this.nodesCreated++;
+      osc.type = name === 'heal' || name === 'kill' || name === 'hit' || name === 'pickup' || name === 'headshot' ? 'sine' : 'triangle';
       osc.frequency.setValueAtTime(p.freq, now);
       if (name === 'heal' || name === 'kill') osc.frequency.linearRampToValueAtTime(p.freq * 1.5, now + p.decay);
       else osc.frequency.exponentialRampToValueAtTime(Math.max(30, p.freq * 0.5), now + p.decay);
-      const g = track(ctx.createGain());
-      g.gain.value = p.tone;
-      osc.connect(g).connect(out);
+      ch.toneGain.gain.setValueAtTime(p.tone, now);
+      osc.connect(ch.toneGain);
+      osc.onended = () => { osc.disconnect(); osc.onended = null; };
       osc.start(now);
       osc.stop(now + p.decay + 0.02);
-    }
-    this.voices.push({ end: now + p.decay + 0.03, name, release });
+    } else ch.toneGain.gain.setValueAtTime(0, now);
   }
 
   dispose(): void {
-    for(const v of this.voices)v.release();this.voices=[];
+    for (const c of this.channels) for (const n of [c.out, c.panner, c.filter, c.noiseGain, c.toneGain]) n?.disconnect?.();
+    this.channels = [];
     this.master?.disconnect?.();this.master=null;this.noise=null;
     for (const ev of UNLOCK_EVENTS) this.target?.removeEventListener(ev, this.unlock);
     this.target?.removeEventListener('focus', this.onVisible);

@@ -123,3 +123,38 @@ export async function wakeServer(serverUrl: string, timeoutMs = 75_000, signal?:
     /* dormido, caído o CORS: la unión dirá lo que pase */
   }
 }
+
+/** Fase 17.1: último protocolo informado por el servidor (Ajustes → Información). */
+export const serverInfo: { protocol: number | null; checkedAt: number } = { protocol: null, checkedAt: 0 };
+
+/** Error de compatibilidad detectado ANTES de entrar a la sala. */
+export class ProtocolMismatchError extends Error {
+  constructor(readonly server: number, readonly client: number) {
+    super(server > client ? `Hay una versión nueva del juego (servidor v${server}). Actualizando…` : `El servidor se está actualizando (servidor v${server}, juego v${client}). Inténtalo en un minuto.`);
+    this.name = 'ProtocolMismatchError';
+  }
+}
+
+/**
+ * Fase 17.1: consulta /health (y de paso despierta la instancia gratuita). Devuelve el protocolo del
+ * servidor o null si no se pudo leer (dormido, CORS, sin red): entonces se intenta entrar igualmente.
+ */
+export async function serverProtocol(serverUrl: string, timeoutMs = 75_000, signal?: AbortSignal): Promise<number | null> {
+  const url = healthUrl(serverUrl);
+  if (!url || typeof fetch !== 'function') return null;
+  const signals = [AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])];
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.any(signals) });
+    const j = (await r.json()) as { protocol?: unknown };
+    const v = typeof j?.protocol === 'number' && Number.isInteger(j.protocol) ? j.protocol : null;
+    if (v !== null) { serverInfo.protocol = v; serverInfo.checkedAt = Date.now(); }
+    return v;
+  } catch {
+    return null;
+  }
+}
+
+/** Avisa a la PWA de que el servidor usa otro protocolo (busca y aplica la actualización). */
+export function announceProtocol(server: number, client: number): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('br:protocol', { detail: { server, client } }));
+}

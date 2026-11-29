@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PROTOCOL_VERSION } from '@shared/protocol';
+import { serverProtocol } from '@/net/config';
 
 declare const __BR_BUILD_ID__: string;
 /** Build que se está ejecutando realmente ('dev' sin compilar). */
@@ -24,7 +25,11 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
   const [reloadReady, setReloadReady] = useState(false);
   const [applying, setApplying] = useState(false);
   const [notice, setNotice] = useState('');
+  /** Fase 17.1: progreso visible (buscar → descargar → lista → aplicar) y servidor más nuevo. */
+  const [stage, setStage] = useState<'idle' | 'checking' | 'downloading' | 'ready' | 'applying' | 'none'>('idle');
+  const [serverNewer, setServerNewer] = useState<number | null>(null);
   const registration = useRef<ServiceWorkerRegistration | null>(null);
+  const forceCheck = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (!import.meta.env.PROD || !('serviceWorker' in navigator) || !window.isSecureContext) return;
@@ -58,10 +63,19 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
       reg.active?.postMessage({ type: 'PWA_CLEANUP' });
       reg.addEventListener('updatefound', () => {
         const worker = reg.installing;
+        if (!disposed) setStage('downloading');
         worker?.addEventListener('statechange', () => {
-          if (!disposed && worker.state === 'installed' && reg.waiting) setWaiting(reg.waiting);
+          if (!disposed && worker.state === 'installed' && reg.waiting) { setWaiting(reg.waiting); setStage('ready'); }
+          if (!disposed && worker.state === 'redundant') setStage('none');
         });
       });
+      // Fase 17.1: comprobación inmediata (sin la espera de 60 s) cuando el servidor es más nuevo.
+      forceCheck.current = () => {
+        if (disposed || reg.waiting || reg.installing) return;
+        setStage('checking');
+        lastCheck = Date.now();
+        void reg.update().then(() => { if (!disposed && !reg.installing && !reg.waiting) setStage('none'); }, () => { if (!disposed) setStage('none'); });
+      };
       check();
     }).catch(() => undefined); // La web sigue funcionando si iOS no permite caché persistente.
     return () => {
@@ -72,6 +86,27 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
       document.removeEventListener('visibilitychange', check);
     };
   }, []);
+
+  // Fase 17.1: compatibilidad ANTES de entrar a una sala: en el lobby (sin partida) se consulta el
+  // protocolo del servidor cada 2 min; si es más nuevo, se busca y aplica la actualización al momento.
+  useEffect(() => {
+    if (!server) return;
+    let alive = true;
+    const onProtocol = (e: Event) => {
+      const d = (e as CustomEvent<{ server: number; client: number }>).detail;
+      if (!d || d.server <= d.client) return;
+      setServerNewer(d.server);
+      forceCheck.current();
+    };
+    const probe = () => {
+      if (busy.current() || document.hidden) return;
+      void serverProtocol(server, 20_000).then(v => { if (alive && v !== null && v > PROTOCOL_VERSION) onProtocol(new CustomEvent('br:protocol', { detail: { server: v, client: PROTOCOL_VERSION } })); });
+    };
+    window.addEventListener('br:protocol', onProtocol);
+    const first = window.setTimeout(probe, 1500);
+    const timer = window.setInterval(probe, 120_000);
+    return () => { alive = false; window.removeEventListener('br:protocol', onProtocol); window.clearTimeout(first); window.clearInterval(timer); };
+  }, [server]);
 
   // Fase 15.2: en el lobby y sin partida activa, la actualización se aplica sola (una vez por
   // build en ejecución). Nunca durante una partida; preferencias y HUD viven en localStorage.
@@ -92,7 +127,7 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
     if (busy.current()) return;
     if (reloadReady) { window.location.reload(); return; }
     if (!waiting) return;
-    setApplying(true); setNotice('');
+    setApplying(true); setNotice(''); setStage('applying');
     try {
       const release = await ask<Release>(waiting, 'PWA_VERSION');
       if (release.protocol !== PROTOCOL_VERSION && server) {
@@ -105,15 +140,28 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
       const result = await ask<{ applied: boolean }>(waiting, 'PWA_APPLY');
       if (!result.applied) throw new Error('Vuelve al lobby o cierra las otras ventanas para actualizar.');
     } catch (error) {
-      setApplying(false);
+      setApplying(false); setStage('ready');
       setNotice(error instanceof Error ? error.message : 'No se pudo actualizar. Inténtalo con conexión.');
     }
   };
   applyRef.current = apply;
-  if ((!waiting && !reloadReady) || isBusy()) return null;
+  if (isBusy()) return null;
+  // Servidor más nuevo sin actualización todavía descargada: progreso o reintento manual.
+  if (!waiting && !reloadReady) {
+    if (serverNewer === null) return null;
+    const step = stage === 'checking' ? 1 : stage === 'downloading' ? 2 : 0;
+    return <aside className="pwa-update" role="status">
+      <img src="./icons/icon-192.png" width="36" height="36" alt="" />
+      <span>{stage === 'checking' ? 'Buscando la versión nueva…' : stage === 'downloading' ? 'Descargando la versión nueva…' : `El servidor ya usa la versión ${serverNewer}. La actualización aún no está disponible: vuelve a intentarlo en un minuto.`}
+        {step > 0 && <progress max={4} value={step} aria-label="Progreso de la actualización" />}</span>
+      {step === 0 && <button type="button" onClick={() => forceCheck.current()}>Buscar de nuevo</button>}
+    </aside>;
+  }
+  const step = stage === 'applying' || applying ? 4 : 3;
   return <aside className="pwa-update" role="status">
     <img src="./icons/icon-192.png" width="36" height="36" alt="" />
-    <span>{notice || 'Nueva versión de Brothers Royale disponible.'}</span>
+    <span>{notice || (applying ? 'Aplicando la actualización… (se conservan tus ajustes, nombre y HUD)' : 'Nueva versión de Brothers Royale lista.')}
+      {!notice && <progress max={4} value={step} aria-label="Progreso de la actualización" />}</span>
     <button type="button" disabled={applying} onClick={() => void apply()}>{applying ? 'Actualizando…' : 'Actualizar y jugar'}</button>
   </aside>;
 }

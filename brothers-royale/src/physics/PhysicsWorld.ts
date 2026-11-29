@@ -120,6 +120,44 @@ export class PhysicsWorld {
     return hit ? hit.timeOfImpact : null;
   }
 
+  private itemBall: RAPIERNS.Ball | null = null;
+  /** Fase 17.1: ¿hay hueco libre (sin mundo, estructuras ni construcciones) en una esfera? */
+  isFree(p: Vec3, radius: number): boolean {
+    if (!this.itemBall || this.itemBall.radius !== radius) this.itemBall = new this.R.Ball(radius);
+    return !this.world.intersectionWithShape(p, IDENTITY_ROT, this.itemBall, undefined, CAMERA_QUERY_GROUPS);
+  }
+
+  /**
+   * Fase 17.1: posición segura para un objeto en el suelo cerca de `desired`, partiendo de `origin`
+   * (quien lo suelta o el cofre/caja). Suelo a altura parecida, hueco libre (paredes, muebles,
+   * construcciones) y visible desde el origen (nunca al otro lado de una pared). Si nada vale,
+   * el propio origen (alcanzable por definición).
+   */
+  itemSpot(desired: Vec3, origin: Vec3, requireSight = true): Vec3 | null {
+    const test = (x: number, z: number): Vec3 | null => {
+      const g = this.groundHeightAt(x, z, origin.y + 1.4);
+      // Suelo a la altura del origen (no encima de muebles ni dentro de un sólido).
+      if (g === null || Math.abs(g - origin.y) > 0.6) return null;
+      const p = { x, y: g, z };
+      if (!this.isFree({ x, y: g + 0.32, z }, 0.22)) return null;
+      if (requireSight && !this.lineOfSight({ x: origin.x, y: origin.y + 0.6, z: origin.z }, { x, y: g + 0.3, z }, 0.02)) return null;
+      return p;
+    };
+    const first = test(desired.x, desired.z);
+    if (first) return first;
+    for (const r of [0.45, 0.9, 1.4]) for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const q = test(desired.x + Math.cos(a) * r, desired.z + Math.sin(a) * r);
+      if (q) return q;
+    }
+    if (!requireSight) for (const r of [2, 2.8]) for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const q = test(desired.x + Math.cos(a) * r, desired.z + Math.sin(a) * r);
+      if (q) return q;
+    }
+    return requireSight ? { x: origin.x, y: origin.y, z: origin.z } : null;
+  }
+
   /** Lanza un rayo hacia abajo y devuelve la altura del primer impacto. */
   groundHeightAt(x: number, z: number, fromY = 50): number | null {
     const ray = new this.R.Ray({ x, y: fromY, z }, { x: 0, y: -1, z: 0 });

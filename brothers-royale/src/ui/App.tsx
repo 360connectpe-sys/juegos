@@ -23,6 +23,7 @@ import { loadSavedName, readOnlineParams } from '@/net/config';
 import { LoadingScreen } from './components/LoadingScreen';
 import { TouchControls } from './components/TouchControls';
 import { PwaUpdate, RUNNING_BUILD } from './components/PwaUpdate';
+import { serverInfo } from '@/net/config';
 import { DiagnosticsPanel, loadDiagnostics, saveDiagnostics } from './components/DiagnosticsPanel';
 import { QUALITY_LABEL } from '@/engine/quality';
 import { PROTOCOL_VERSION } from '@shared/protocol';
@@ -224,7 +225,8 @@ export function App() {
           onExit={playing?()=>{game.returnToMenu();setPractice(false);setSettingsOpen(false);setMapOpen(false);}:undefined}
           info={<section className="settings__sec settings__info" aria-label="Información">
             <h3>Información</h3>
-            <p className="settings__help">Versión v{PROTOCOL_VERSION} · build <code>{RUNNING_BUILD}</code></p>
+            <p className="settings__help">Cliente: protocolo v{PROTOCOL_VERSION} · build <code>{RUNNING_BUILD}</code></p>
+            <p className="settings__help">Servidor: {serverInfo.protocol === null ? 'sin comprobar' : `protocolo v${serverInfo.protocol}${serverInfo.protocol === PROTOCOL_VERSION ? ' · compatible' : ' · distinto (se actualizará en el lobby)'}`}</p>
             <p className="settings__help">Calidad efectiva: {QUALITY_LABEL[game.qualityState.effective]}{game.qualityState.automatic ? ' (bajada automática por rendimiento; se recupera sola)' : ''}</p>
             <label className="settings__check"><input type="checkbox" checked={diag} onChange={(e) => { setDiag(e.target.checked); saveDiagnostics(e.target.checked); }} /> Panel de diagnóstico</label>
           </section>}

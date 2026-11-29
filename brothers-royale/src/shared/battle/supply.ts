@@ -129,12 +129,12 @@ export class SupplyDrops {
 }
 
 /** Entrega una caja abierta: madera a quien la abre y el resto en abanico en el suelo (sin duplicar). */
-export function grantSupply(by: string, opened: { drop: SupplyDrop; contents: SupplyContents }, giveWood: (id: string, n: number) => void, drop: (item: ItemStack, at: Vec3) => void): void {
+export function grantSupply(by: string, opened: { drop: SupplyDrop; contents: SupplyContents }, giveWood: (id: string, n: number) => void, drop: (item: ItemStack, at: Vec3, origin?: Vec3) => void): void {
   giveWood(by, opened.contents.wood);
   const { x, z, ground } = opened.drop;
   opened.contents.items.forEach((item, i) => {
     const a = (i / Math.max(1, opened.contents.items.length)) * Math.PI * 2;
-    drop(item, { x: x + Math.cos(a) * 0.8, y: ground, z: z + Math.sin(a) * 0.8 });
+    drop(item, { x: x + Math.cos(a) * 0.8, y: ground, z: z + Math.sin(a) * 0.8 }, { x, y: ground, z });
   });
 }
 

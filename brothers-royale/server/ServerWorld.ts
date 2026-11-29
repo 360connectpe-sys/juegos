@@ -109,6 +109,8 @@ export class ServerWorld {
     this.match.onChestOpened=(chest,by)=>{this.building.state.giveWood(by,chestWood(matchSeed,chest));};
     this.building.state.onBuild=id=>this.round.built(id);
     this.match.woodBank = this.building.state.woodBank();
+    // Fase 17.1: ningún objeto aparece dentro de paredes, muebles o construcciones.
+    this.match.placeItem = (d, o, sight) => physics.itemSpot(d, o, sight);
     this.combat.onRespawn = id => this.round.respawn(id);
     this.zombies = new ZombieDirector({
       physics, layout, combat: this.combat, round: this.round,
@@ -310,7 +312,7 @@ export class ServerWorld {
         if (interact && !p.interactHeld && this.round.canFight(p.id)) {
           // Fase 16: primero una caja de suministros al alcance (la primera petición la abre).
           const supply = this.round.openSupply(p.id, p.body.state.position);
-          if (supply) grantSupply(p.id, supply, (id, n) => { this.building.state.giveWood(id, n); }, (item, at) => this.match.dropLoot(item, at));
+          if (supply) grantSupply(p.id, supply, (id, n) => { this.building.state.giveWood(id, n); }, (item, at, o) => this.match.dropLoot(item, at, o));
           else this.match.interact(p.id, p.body.state.position, this.los);
         }
         p.interactHeld = interact;
@@ -333,6 +335,8 @@ export class ServerWorld {
       if (p.body.state.position.y < -20 && !this.combat.isDead(p.id)) this.combat.environmentalDamage(p.id, 100, p.body.state.position, this.tick, 'fall');
     }
     // Fase 17: recogida automática (cada 3 ticks, posición autoritativa y línea de visión).
+    // Fase 17.1: objetos que queden atrapados (p. ej. bajo una construcción nueva) se recolocan.
+    if (this.tick % 150 === 75) this.match.relocateStuck((q) => !this.physics.isFree({ x: q.x, y: q.y + 0.32, z: q.z }, 0.18));
     if (this.tick % 3 === 0) for (const p of this.players.values())
       if (p.autoPickup && p.connected && this.round.canFight(p.id) && !this.combat.isDead(p.id)) this.match.autoCollect(p.id, p.body.state.position, this.los);
     this.zombies.step(dt, this.tick);
