@@ -13,7 +13,7 @@ Rapier (`@dimforge/rapier3d-compat`, física) · Colyseus 0.18 (`@colyseus/core`
 servidor, `@colyseus/sdk` en el cliente, cargado de forma diferida) · Vitest.
 
 ## Comandos (desde `brothers-royale/`)
-- `npm run dev` — servidor de desarrollo (`?q=low|normal` fuerza calidad, `?debug` expone `window.__BR_GAME__`).
+- `npm run dev` — servidor de desarrollo (`?q=extreme|ultra|low|normal` fuerza calidad, `?debug` expone `window.__BR_GAME__`).
 - `npm run check` — typecheck + tests + build del cliente + build del servidor. **Ejecutarlo antes de cada commit; debe pasar.**
 - `npm run server` — compila (`vite.server.config.ts` → `dist-server/`) y arranca el servidor Colyseus en
   `ws://localhost:2567` (`PORT`, `HOST` configurables). `npm run build:server` solo compila.
@@ -94,8 +94,7 @@ tests/        Vitest (node por defecto; `// @vitest-environment jsdom` para DOM/
    - Fusionar geometría estática (`game/world/geometry.ts` → 1 draw call por objeto) e
      `InstancedMesh` para elementos repetidos. Objetivo: < 50 draw calls en escena de prueba.
    - Materiales `MeshLambertMaterial` con color por vértice; sin texturas salvo necesidad.
-   - Solo DOS calidades: Baja y Normal (`engine/quality.ts`). La calidad SOLO puede tocar render (resolución,
-     sombras, manchas de sombra): nunca el mundo, la física, los oclusores ni la cámara (ventaja competitiva).
+   - Cuatro calidades: Extremo, Ultra bajo, Baja y Normal (`engine/quality.ts`). La calidad SOLO puede tocar render (resolución, shaders, detalle decorativo/animación): nunca el mundo, la física, los oclusores ni la cámara (ventaja competitiva).
      Se cambia en vivo con `Game.setQuality`.
    - Presupuesto: < 30 draw calls en Normal y < 20 en Baja (fase 6, 8 jugadores disparando: 28-29 y 18). Edificios con
      interior = un `BatchedMesh` (`InteriorBatch`); cofres y objetos = `InstancedMesh` (vacíos, invisibles). Avatares =

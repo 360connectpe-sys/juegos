@@ -2,10 +2,53 @@
 
 Este documento basta para continuar el trabajo en una sesión nueva sin el historial anterior.
 Léelo junto con `CLAUDE.md` (reglas permanentes) y `PROJECT.md` (bitácora detallada por fase).
-Estado remoto comprobado el 29-11-2026: desarrollo `d4b12b6`, beta `3071080` (fase 17.1, v15). Fase 17.2 preparada en ramas independientes; SIN publicar.
+Estado remoto comprobado el 29-11-2026: desarrollo `3b66c21`, beta `4a510c6` (fase 17.2, build `842de0eb90b4f7e8`, v15; operativa según el usuario). Fase 17.3 preparada en ramas independientes, SIN publicar.
 
 
-## Fase 17.2 — auditoría independiente y eficiencia móvil (preparada, SIN publicar)
+## Fase 17.3 — cuatro niveles y resolución 3D independiente (preparada, SIN publicar)
+
+Base publicada: `3b66c21` / `4a510c6`. Ramas preparadas para GitHub:
+`codex/brothers-royale-phase17-3` y `codex/brothers-royale-phase17-3-beta`.
+**Build `7c3a2c82795f7550`; protocolo v15.** Compilado de servidor idéntico al anterior; no se cambió física,
+mapa, lobby, balance, hitboxes, capacidad (2×8), 30 Hz ni infraestructura.
+
+- Cuatro calidades: Extremo, Ultra bajo, Baja y Normal. Extremo inicia a 240p y adapta entre 180–360p;
+  Ultra bajo adapta entre 360–480p, con techo nativo/seguro. Baja y Normal mantienen sus shaders y límites
+  automáticos anteriores. Sin sombras ni MSAA. Un renderizador software reconocido recomienda Extremo
+  antes de reservar el primer buffer, solo si no existe elección del usuario; el gobernador usa medidas
+  reales para bajar/recuperar escalonadamente la calidad efectiva, sin guardar esas bajadas.
+- Resolución independiente: Automática, 240p, 360p, 480p, 720p, Nativa segura; en horizontal «p» es la
+  altura (lado corto en vertical). Se conserva aspecto y canvas CSS; HUD, mapa y controles siguen nítidos.
+  Nativa: máximo DPR 2, 4 millones de píxeles y límite de dimensión GPU (hasta 4096). Nuevo almacenamiento
+  separado `br.resolution.v1`; preferencias/HUD previos intactos. Manual no oscila con el adaptador.
+- Nuevos modos: shader básico sin iluminación por fragmento ni ACES, conserva materiales, alfa, fog,
+  skinning y hooks de zombis. Tormenta sin trigonometría por píxel, sin cambiar su geometría/frontera;
+  sin ráfagas de partículas decorativas. Poses de remotos a >15 m hasta 10 Hz; posición sigue cada frame.
+  Ninguna calidad elimina enemigos, botín, estructuras ni vegetación que sirva de cobertura. Se conserva
+  geometría de terreno/edificios/árboles para evitar huecos y ventajas; no se añadió otro sistema espacial.
+- Primera persona: no calcula la pose completa del cuerpo oculto; conserva recarga y arma visible.
+  La menor velocidad observada en la laptop NO se reprodujo en el ensayo local; no hay causa física probada.
+- Diagnóstico opcional: viewport CSS, resolución y píxeles reales, escala nativa, DPR 3D, renderizador,
+  modo y tiempo GPU solo con extensión asíncrona válida; una consulta, sin espera, descarta disjoint,
+  datos caducados y errores de driver. Copia incluye nuevos datos a 1 Hz. Frames de 1–5 s ya no desaparecen
+  del «1 % low». Se evita duplicación RAF; al restaurar contexto se conservan resolución y preferencia.
+- WebGL 2 ausente: explicación por plataforma y reintento manual, sin migrar a WebGL 1 ni modificar
+  protecciones del navegador. Corregidas superposición del botón de ronda sobre Ajustes y anchura de
+  Ajustes en horizontal estrecho (568×320), sin cambiar el HUD personalizado ni rediseñar el lobby.
+- Validación: **217 casos dirigidos aprobados en 28 archivos**, incluidos 26 nuevos; tipos y builds
+  cliente/servidor/Pages OK. Conservadas pruebas anteriores (dos expectativas antiguas actualizadas
+  por los cuatro niveles). Chromium/SwiftShader: shaders, selector, CSS nítido, tres tamaños, pérdida y
+  restauración WebGL real simulada por extensión. No se repitió suite completa ni simulación prolongada.
+- Métricas: a viewport 1280×720, Baja con DPR 0,8 = 589.824 píxeles; 240p = 102.240 (−82,7 %).
+  8 avatares lejanos: hasta 80 poses/s frente a 480 a 60 Hz, sin reducir actualizaciones de posición.
+  JS+CSS gzip: 2.051.502 → 2.055.085 bytes (+3583; +0,17 %). Sin dependencias nuevas.
+- Beta preparada con WSS conservado y generación anterior para PWA abiertas. Solo se suben ramas
+  independientes: NO avanzar ramas de despliegue, NO publicar sin autorización.
+- Pendiente hardware físico: GM45/Firefox, Android, iPhone/Safari/PWA, térmica y sesiones largas.
+  La caída histórica de iPhone a 1 FPS sigue SIN causa confirmada. No se garantizan 20–30/60 FPS.
+  Ver `PHASE-17.3.md` para evidencia, límites e instrucciones físicas.
+
+## Fase 17.2 — auditoría independiente y eficiencia móvil (registro de preparación; ya publicada)
 
 Base: desarrollo `d4b12b6`, beta `3071080`, build anterior `3acf551b87b74cb6`.
 Ramas locales: `codex/brothers-royale-phase17-2` y `codex/brothers-royale-phase17-2-beta`.

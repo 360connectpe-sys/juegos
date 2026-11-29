@@ -631,3 +631,10 @@ carga de marca, SW versionado y actualización voluntaria fuera de partida (tamb
 Conserva HUD, preferencias y servidor Render v9. Publicación solo en `brothers-royale/beta/`.
 Comprobaciones limitadas por petición: tipos, compilación, rutas/manifest/iconos y SW; sin pruebas
 de jugabilidad, suites completas ni benchmarks. Instalación en iPhone a cargo del usuario. Ver PHASE-13.md.
+
+
+### Fase 17.3 — preparada sin publicar (29-11-2026)
+
+Cuatro calidades, resolución 3D independiente del HUD, shaders mínimos, LOD temporal, diagnóstico ampliado
+y recuperación WebGL. Build `7c3a2c82795f7550`, protocolo v15; servidor compilado idéntico. 217 pruebas dirigidas
+aprobadas (26 nuevas), tipos y builds OK. Sin promesas de FPS físicos. Ver `PHASE-17.3.md` y `PROJECT_CONTEXT.md`.
