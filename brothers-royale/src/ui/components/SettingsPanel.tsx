@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { CAMERA_MODE_LABEL, CAMERA_MODES, type CameraMode } from '@/engine/camera/cameraMath';
-import { DEFAULT_VOLUME, SETTINGS_LIMITS, VOLUME_LIMITS, type GameSettings } from '@/game/settings';
+import { DEFAULT_SETTINGS, DEFAULT_VOLUME, SETTINGS_LIMITS, VOLUME_LIMITS, type GameSettings } from '@/game/settings';
 
 interface Props {
   settings: GameSettings;
@@ -30,7 +30,7 @@ const MODE_HELP: Record<CameraMode, string> = {
  * este dispositivo y se puede restablecer.
  */
 export function SettingsPanel({ settings, quality, canFullscreen, onChange, onEditHud, onResetAll, onFullscreen, onClose, onExit, volume = DEFAULT_VOLUME, onVolume, info }: Props) {
-  const ids = { look: useId(), aim: useId(), invert: useId(), assist: useId(), pickup: useId() };
+  const ids = { look: useId(), aim: useId(), invert: useId(), assist: useId(), pickup: useId(), fov: useId(), aimMode: useId(), feed: useId() };
   const [confirmExit,setConfirmExit]=useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const set = (patch: Partial<GameSettings>) => onChange({ ...settings, ...patch });
@@ -73,7 +73,7 @@ export function SettingsPanel({ settings, quality, canFullscreen, onChange, onEd
             onChange={(e) => set({ lookSensitivity: Number(e.target.value) })}
           />
           <div className="settings__row">
-            <label htmlFor={ids.aim}>Sensibilidad al apuntar</label>
+            <label htmlFor={ids.aim}>Sensibilidad al apuntar (mira x2)</label>
             <output htmlFor={ids.aim}>×{settings.aimSensitivity.toFixed(2)}</output>
           </div>
           <input
@@ -102,9 +102,26 @@ export function SettingsPanel({ settings, quality, canFullscreen, onChange, onEd
             value={settings.aimAssist}
             onChange={(e) => set({ aimAssist: Number(e.target.value) })}
           />
+          <div className="settings__row">
+            <label htmlFor={ids.aimMode}>Botón Apuntar (táctil)</label>
+            <select id={ids.aimMode} value={settings.aimMode} onChange={(e) => set({ aimMode: e.target.value === 'hold' ? 'hold' : 'toggle' })}>
+              <option value="toggle">Tocar para activar/desactivar</option>
+              <option value="hold">Mantener pulsado</option>
+            </select>
+          </div>
+          <div className="settings__row">
+            <label htmlFor={ids.fov}>Campo de visión (1ª y 3ª persona)</label>
+            <output htmlFor={ids.fov}>{settings.fov}°</output>
+          </div>
+          <input id={ids.fov} type="range" min={SETTINGS_LIMITS.fov.min} max={SETTINGS_LIMITS.fov.max} step={SETTINGS_LIMITS.fov.step} value={settings.fov} onChange={(e) => set({ fov: Number(e.target.value) })} />
+          <button type="button" className="settings__mini" onClick={() => set({ fov: DEFAULT_SETTINGS.fov })} disabled={settings.fov === DEFAULT_SETTINGS.fov}>Campo de visión por defecto ({DEFAULT_SETTINGS.fov}°)</button>
+          <label className="settings__check" htmlFor={ids.feed}>
+            <input id={ids.feed} type="checkbox" checked={settings.killFeed} onChange={(e) => set({ killFeed: e.target.checked })} />
+            <span>Historial de eliminaciones</span>
+          </label>
           <label className="settings__check" htmlFor={ids.pickup}>
             <input id={ids.pickup} type="checkbox" checked={settings.autoPickup} onChange={(e) => set({ autoPickup: e.target.checked })} />
-            <span>Recoger munición y madera automáticamente</span>
+            <span>Recoger munición, madera y botiquines automáticamente</span>
           </label>
         </section>
 

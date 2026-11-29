@@ -125,12 +125,14 @@ export function LiveKillFeed({ game }: { game: Game | null }) {
     let key = 0;
     const timers = new Set<number>();
     const off = game.events.on('killfeed', (e) => {
+      // Fase 17.1: opcional (Ajustes, desactivado por defecto), máx. 3 visibles, 5 s.
+      if (!game.killFeedEnabled) return;
       const k = ++key;
-      setEntries((list) => [...list.slice(-3), { ...e, key: k }]);
+      setEntries((list) => [...list.slice(-2), { ...e, key: k }]);
       const t = window.setTimeout(() => {
         timers.delete(t);
         setEntries((list) => list.filter((x) => x.key !== k));
-      }, 6000);
+      }, 5000);
       timers.add(t);
     });
     return () => {
@@ -289,7 +291,7 @@ export function Inventory({
               {/* Fase 15: el arma en la mano ya muestra cargador y reserva en el indicador inferior; en las
                   demás casillas solo el cargador (sin duplicar la reserva en cada una). */}
               {it && isWeapon(it.kind) && i !== inventory?.selected && <span className="w-inv__ammo" aria-label={`Munición ${magOf(it)} / ${inventory?.ammo[ITEMS[it.kind].ammo!] ?? 0}`}>{magOf(it)}</span>}
-              {it && (it.scope || it.kind==='sniper') && <span className="w-inv__scope">{it.kind==='sniper'?'x4':'x2'}</span>}
+              {it && (it.scope || it.kind==='sniper') && <span className="w-inv__scope">x2</span>}
               {it && it.qty > 1 && <span className="w-inv__qty">{it.qty}</span>}
             </button>
           </li>

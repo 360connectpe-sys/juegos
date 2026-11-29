@@ -15,7 +15,7 @@ import type { Rarity, WeaponKind } from '../items';
 
 export const HEALTH = {
   max: 100,
-  /** Tope de armas normales. Excepción explícita: cabeza de francotirador = 100. */
+  /** Tope por disparo en el cuerpo. Fase 17.1: en la cabeza ×1,2 (máx. 78), igual para todas las armas. */
   maxShotDamage: 65,
 } as const;
 
@@ -32,10 +32,16 @@ export const DEATH = { respawnSeconds: 5 } as const;
 export const EYE_HEIGHT = 1.5;
 
 /**
- * Caja de impacto del jugador: cápsula vertical algo más generosa que la de
- * colisión. El francotirador añade una cabeza explícita en hitscan.ts.
+ * Fase 17.1: zonas de impacto ajustadas al modelo (hombros ±0,41 m, cuello 1,5 m, cabeza 1,73 m):
+ * cuerpo = cápsula vertical (0 a 1,56 m) y cabeza = esfera (1,51 a 1,99 m). Si un rayo toca las
+ * dos, cuenta la primera que encuentra (nunca dos impactos).
  */
-export const HITBOX = { radius: 0.42, bottom: 0.42, top: 1.3 } as const;
+export const HITBOX = { radius: 0.42, bottom: 0.42, top: 1.14 } as const;
+export const HEAD = { y: 1.75, radius: 0.24 } as const;
+/** Fase 17.1: multiplicador de daño en la cabeza, igual para todas las armas (sustituye al 100 fijo del francotirador). */
+export const HEADSHOT_MULTIPLIER = 1.2;
+/** Tope por disparo con algún impacto en la cabeza (65 × 1,2 = 78). */
+export const MAX_HEADSHOT_DAMAGE = Math.round(HEALTH.maxShotDamage * HEADSHOT_MULTIPLIER);
 
 /**
  * Compensación de latencia: cuánto puede rebobinar el servidor (12 ticks a

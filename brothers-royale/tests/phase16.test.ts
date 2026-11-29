@@ -1,3 +1,4 @@
+import { ITEMS } from '@shared/items';
 /** Fase 16 — recursos (madera y munición) y suministros aéreos. */
 import { describe, expect, it } from 'vitest';
 import { chestWood, rollChestLoot } from '@shared/match/loot';
@@ -6,16 +7,17 @@ import { createRng } from '@shared/random';
 import { BUILD, BuildingState } from '@shared/building/BuildingState';
 
 describe('fase 16 B: madera y munición', () => {
-  it('cofres: munición +50 % y 10-20 de madera deterministas', () => {
+  it('cofres: munición (17.1: otro +50 %) y 10-20 de madera deterministas', () => {
     const qty: Record<string, number[]> = {};
     for (let s = 0; s < 300; s++) for (const it of rollChestLoot(s, s % 23)) if (it.kind.startsWith('ammo_')) (qty[it.kind] ??= []).push(it.qty);
-    expect(Math.min(...qty.ammo_light!)).toBeGreaterThanOrEqual(45); expect(Math.max(...qty.ammo_light!)).toBeLessThanOrEqual(90);
-    expect(Math.min(...qty.ammo_shells!)).toBeGreaterThanOrEqual(9); expect(Math.max(...qty.ammo_shells!)).toBeLessThanOrEqual(18);
+    expect(Math.min(...qty.ammo_light!)).toBeGreaterThanOrEqual(68); expect(Math.max(...qty.ammo_light!)).toBeLessThanOrEqual(135);
+    expect(Math.min(...qty.ammo_medium!)).toBeGreaterThanOrEqual(45); expect(Math.max(...qty.ammo_medium!)).toBeLessThanOrEqual(90);
+    expect(Math.min(...qty.ammo_shells!)).toBeGreaterThanOrEqual(15); expect(Math.max(...qty.ammo_shells!)).toBeLessThanOrEqual(29);
     for (let c = 0; c < 40; c++) { const w = chestWood(7, c); expect(w).toBeGreaterThanOrEqual(10); expect(w).toBeLessThanOrEqual(20); expect(chestWood(7, c)).toBe(w); }
   });
-  it('zombis: misma probabilidad munición/curación, munición +50 %', () => {
+  it('zombis: misma probabilidad munición/curación, munición (17.1: 35-68)', () => {
     const r = createRng(5); let heal = 0; const n = 2000;
-    for (let i = 0; i < n; i++) { const it = zombieLoot(r); if (it.kind === 'medkit') heal++; else { expect(it.qty).toBeGreaterThanOrEqual(23); expect(it.qty).toBeLessThanOrEqual(45); } }
+    for (let i = 0; i < n; i++) { const it = zombieLoot(r); if (it.kind === 'medkit') heal++; else { expect(it.qty).toBeGreaterThanOrEqual(35); expect(it.qty).toBeLessThanOrEqual(68); } }
     expect(heal / n).toBeGreaterThan(0.45); expect(heal / n).toBeLessThan(0.55);
   });
   it('árbol talado entero: exactamente woodPerTree, con cualquier tamaño de golpe', () => {
@@ -36,17 +38,19 @@ import { PROTOCOL_VERSION } from '@shared/protocol';
 import { Buttons, emptyInput } from '@shared/types';
 
 describe('fase 16 A: suministros aéreos', () => {
-  it('contenido: 30-50 madera, 40-60 munición común, especial pequeña, botiquín a veces', () => {
-    let med = 0;
+  it('contenido (17.1): siempre arma, munición compatible, botiquín, munición común extra y 30-50 madera', () => {
     for (let i = 1; i <= 300; i++) {
       const c = supplyContents(9, i);
       expect(c.wood).toBeGreaterThanOrEqual(30); expect(c.wood).toBeLessThanOrEqual(50);
-      const common = c.items[0]!; expect(['ammo_light', 'ammo_medium']).toContain(common.kind);
-      expect(common.qty).toBeGreaterThanOrEqual(40); expect(common.qty).toBeLessThanOrEqual(60);
-      const special = c.items[1]!; expect(special.qty).toBeLessThanOrEqual(15);
-      if (c.items.some((it) => it.kind === 'medkit')) med++;
+      const [weapon, ammo, med, common] = c.items;
+      expect(ITEMS[weapon!.kind].category).toBe('weapon');
+      expect(['rare', 'epic']).toContain(weapon!.rarity);
+      expect(ammo!.kind).toBe(ITEMS[weapon!.kind].ammo);
+      expect(ammo!.qty).toBeGreaterThan(0);
+      expect(med).toEqual({ kind: 'medkit', qty: 1 });
+      expect(['ammo_light', 'ammo_medium']).toContain(common!.kind);
+      expect(common!.qty).toBeGreaterThanOrEqual(60); expect(common!.qty).toBeLessThanOrEqual(90);
     }
-    expect(med).toBeGreaterThan(100); expect(med).toBeLessThan(200);
   });
   it('avión de carga cada 120 s, máximo 3 cajas, la tormenta se las lleva y se reinicia', () => {
     const s = new SupplyDrops(3, 120);

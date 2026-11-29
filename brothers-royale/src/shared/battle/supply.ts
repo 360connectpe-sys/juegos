@@ -5,7 +5,8 @@
  * velocidad fija: su altura se deduce del instante de la suelta, así el cliente la anima sin
  * sincronización por tick. La primera interacción válida la abre (sin duplicados).
  */
-import type { ItemStack } from '../items';
+import { ITEMS, WEAPONS, type ItemStack, type Rarity } from '../items';
+import { AMMO_RANGE } from '../match/loot';
 import { createRng, type Rng } from '../random';
 import type { Vec3 } from '../types';
 import { contains, type Circle } from './zone';
@@ -45,16 +46,25 @@ export function supplyHeight(d: SupplyDrop, elapsed: number): { y: number; lande
 
 export interface SupplyContents { wood: number; items: ItemStack[] }
 
-/** Contenido determinista por (semilla de ronda, caja): madera, munición común, especial y quizá botiquín. */
+/**
+ * Contenido determinista por (semilla de ronda, caja). Fase 17.1: SIEMPRE un arma (rara o épica),
+ * munición compatible con ella, un botiquín, munición común extra y madera (nunca vacía).
+ */
 export function supplyContents(seed: number, id: number): SupplyContents {
   const rng = createRng((seed ^ Math.imul(id + 7, 0x2c1b3c6d)) >>> 0);
   const wood = 30 + Math.floor(rng() * 21);
+  const weapon = WEAPONS[Math.floor(rng() * WEAPONS.length)]!;
+  const rarity: Rarity = rng() < 0.6 ? 'rare' : 'epic';
+  const ammo = ITEMS[weapon].ammo!;
+  const [a, b] = AMMO_RANGE[ammo];
   const common = rng() < 0.5 ? 'ammo_light' : 'ammo_medium';
-  const items: ItemStack[] = [{ kind: common, qty: 40 + Math.floor(rng() * 21) }];
-  // Especial: cantidades pequeñas (escopeta 6-10 cartuchos o 10-15 balas medias, que usa el francotirador).
-  if (rng() < 0.5) items.push({ kind: 'ammo_shells', qty: 6 + Math.floor(rng() * 5) });
-  else items.push({ kind: common === 'ammo_light' ? 'ammo_medium' : 'ammo_light', qty: 10 + Math.floor(rng() * 6) });
-  if (rng() < 0.5) items.push({ kind: 'medkit', qty: 1 });
+  const items: ItemStack[] = [
+    { kind: weapon, qty: 1, rarity },
+    { kind: ammo, qty: b + Math.floor(rng() * (b - a + 1) * 0.5) },
+    { kind: 'medkit', qty: 1 },
+    // Común extra: fase 16 daba 40-60; fase 17.1 +50 % (60-90).
+    { kind: common, qty: 60 + Math.floor(rng() * 31) },
+  ];
   return { wood, items };
 }
 

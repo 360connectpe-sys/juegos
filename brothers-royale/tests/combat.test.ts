@@ -1,3 +1,4 @@
+import { MAX_HEADSHOT_DAMAGE } from '@shared/combat/weapons';
 import { describe, expect, it } from 'vitest';
 import { CombatState, type AttackContext, type CombatEvent, type TargetPose } from '@shared/combat/CombatState';
 import { packGear, unpackGear } from '@shared/combat/gear';
@@ -179,7 +180,8 @@ describe('daño, salud y muertes', () => {
           const ev = w.run('a', 1, Buttons.FIRE | Buttons.AIM);
           const hits = damage(ev);
           expect(hits.length).toBe(1);
-          expect(hits[0]!.amount).toBeLessThanOrEqual(HEALTH.maxShotDamage);
+          // Fase 17.1: un impacto en la cabeza puede llegar a 78 (×1,2), nunca a 100.
+          expect(hits[0]!.amount).toBeLessThanOrEqual(hits[0]!.head ? MAX_HEADSHOT_DAMAGE : HEALTH.maxShotDamage);
           expect(w.combat.hp('b')).toBeGreaterThan(0);
         }
   });

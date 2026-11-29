@@ -27,8 +27,9 @@ export const ITEMS: Readonly<Record<ItemKind, ItemDef>> = {
   sniper: { label: 'Francotirador', category: 'weapon', stack: 1, ammo: 'ammo_medium' },
   scope2: { label: 'Mira x2', category: 'attachment', stack: 1 },
   ammo_light: { label: 'Munición ligera', category: 'ammo', stack: 360 },
-  ammo_medium: { label: 'Munición media', category: 'ammo', stack: 180 },
-  ammo_shells: { label: 'Cartuchos', category: 'ammo', stack: 30 },
+  // Fase 17.1: topes de la bolsa acordes con la munición extra (antes 180 y 30).
+  ammo_medium: { label: 'Munición media', category: 'ammo', stack: 270 },
+  ammo_shells: { label: 'Cartuchos', category: 'ammo', stack: 45 },
   medkit: { label: 'Botiquín', category: 'heal', stack: 3 },
   // Fase 17: madera soltada en el suelo (no ocupa huecos: va al contador de construcción).
   wood: { label: 'Madera', category: 'resource', stack: 999 },
@@ -43,8 +44,8 @@ export const RARITY_LABEL: Record<Rarity, string> = { common: 'común', rare: 'r
 export const isItemKind = (v: unknown): v is ItemKind => typeof v === 'string' && Object.prototype.hasOwnProperty.call(ITEMS, v);
 export const isAmmo = (k: ItemKind): k is AmmoKind => ITEMS[k].category === 'ammo';
 export const isWeapon = (k: ItemKind): k is WeaponKind => ITEMS[k].category === 'weapon';
-/** Fase 17: lo que se recoge automáticamente al pasar cerca (munición y madera; nunca armas). */
-export const isAutoPickup = (k: ItemKind): boolean => ITEMS[k].category === 'ammo' || k === 'wood';
+/** Fase 17/17.1: lo que se recoge automáticamente al pasar cerca (munición, madera y botiquines; nunca armas ni miras). */
+export const isAutoPickup = (k: ItemKind): boolean => ITEMS[k].category === 'ammo' || ITEMS[k].category === 'heal' || k === 'wood';
 
 /** Un objeto concreto (en el inventario o en el suelo). */
 export interface ItemStack {
@@ -66,6 +67,6 @@ export function itemName(s: ItemStack): string {
   return s.qty > 1 ? `${def.label} ×${s.qty}` : def.label;
 }
 
-/** El francotirador lleva x4 fija; x2 es desmontable en las otras armas. */
+/** Fase 17.1: sin x4. El francotirador lleva una x2 fija; en las otras armas la x2 es desmontable. */
 export const supportsScope = (kind: ItemKind): boolean => isWeapon(kind) && kind !== 'sniper';
 export const isValidScope = (s: {kind: ItemKind; scope?: unknown}): boolean => s.scope === undefined || (s.scope === 'x2' && supportsScope(s.kind));

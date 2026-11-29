@@ -9,7 +9,7 @@
  *  - Paredes: cada bala se corta en el primer obstáculo estático (Rapier) y
  *    sale de los OJOS del cuerpo autoritativo (nunca dentro de una pared).
  *  - Daño manipulado: el daño sale de las tablas de weapons.ts; el cliente no
- *    lo envía. Solo la cabeza del francotirador puede superar HEALTH.maxShotDamage.
+ *    lo envía. Solo un impacto en la cabeza (×1,2) puede superar HEALTH.maxShotDamage (máx. 78).
  *  - Munición infinita: el cargador vive en el inventario del servidor y la
  *    recarga gasta la bolsa.
  *  - Ataques acelerados: la cadencia se mide con el tiempo de las entradas
@@ -22,7 +22,7 @@ import type { MatchState } from '../match/MatchState';
 import { createRng, type Rng } from '../random';
 import { Buttons, hasButton, type PlayerInput, type Vec3 } from '../types';
 import { packGear, type GearAction } from './gear';
-import { applySpread, hitboxAxisPoint, rayHitbox, raySniperHead } from './hitscan';
+import { applySpread, hitboxAxisPoint, rayHead, rayHitbox } from './hitscan';
 import {
   DEATH,
   directionFromAim,
@@ -31,6 +31,8 @@ import {
   HEAL,
   HEALTH,
   HITBOX,
+  HEADSHOT_MULTIPLIER,
+  MAX_HEADSHOT_DAMAGE,
   MELEE,
   MOVE_SPREAD,
   pelletDamage,
@@ -64,7 +66,7 @@ export interface Vitals {
 export type CombatEvent =
   | { type: 'shot'; by: string; weapon: WeaponKind; rarity: Rarity; origin: Vec3; ends: Vec3[]; hits: boolean[] }
   | { type: 'melee'; by: string; origin: Vec3; end: Vec3; hit: boolean }
-  | { type: 'damage'; victim: string; by: string; weapon: AttackKind; amount: number; hp: number; at: Vec3 }
+  | { type: 'damage'; victim: string; by: string; weapon: AttackKind; amount: number; hp: number; at: Vec3; head?: boolean }
   | { type: 'death'; victim: string; killer: string; weapon: AttackKind; tick: number; at: Vec3 }
   | { type: 'respawn'; id: string }
   | { type: 'healed'; id: string; amount: number }
@@ -365,6 +367,11 @@ export class CombatState {
           this.attacked(f);
           this.shoot(f, inv, item.kind, rarityOf(item.rarity), input, ctx);
           attacked = true;
+          // Fase 17.1: cargador vacío tras el disparo → recarga automática si hay reserva (misma
+          // duración y reglas que la manual); sin reserva, aviso discreto.
+          const after = this.match.inventory(id);
+          const held = after?.slots[after.selected];
+          if (after && held && isWeapon(held.kind) && magOf(held) === 0 && !this.startReload(f, after)) this.events.push({ type: 'empty', id });
         } else if (!this.startReload(f, inv) && firePressed) {
           this.events.push({ type: 'empty', id });
         }
@@ -458,7 +465,7 @@ export class CombatState {
     if (!ctx.grounded) spread *= MOVE_SPREAD.airborne;
     else if (ctx.speed > MOVE_SPREAD.movingSpeed) spread *= MOVE_SPREAD.moving;
     const targets = [...ctx.targets(input.viewTick)].filter((t) => t.id !== f.id && !this.isDead(t.id));
-    const damage = new Map<string, { amount: number; at: Vec3; distance: number }>();
+    const damage = new Map<string, { amount: number; at: Vec3; distance: number; head: boolean }>();
     const ends: Vec3[] = [];
     const hits: boolean[] = [];
     for (let i = 0; i < s.pellets; i++) {
@@ -467,7 +474,7 @@ export class CombatState {
       let best: { id: string; t: number; head: boolean } | null = null;
       for (const t of targets) {
         const body = rayHitbox(origin, d, t.feet, wall);
-        const head = kind === 'sniper' ? raySniperHead(origin, d, t.feet, wall) : null;
+        const head = rayHead(origin, d, t.feet, wall);
         const isHead = head !== null && (body === null || head <= body);
         const hit = isHead ? head : body;
         if (hit !== null && (!best || hit < best.t)) best = { id: t.id, t: hit, head: isHead };
@@ -477,8 +484,9 @@ export class CombatState {
       ends.push(round2(end));
       hits.push(best !== null);
       if (best) {
-        const acc = damage.get(best.id) ?? { amount: 0, at: end, distance: best.t };
-        acc.amount += best.head ? 100 : pelletDamage(kind, rarity, best.t);
+        const acc = damage.get(best.id) ?? { amount: 0, at: end, distance: best.t, head: false };
+        acc.amount += pelletDamage(kind, rarity, best.t) * (best.head ? HEADSHOT_MULTIPLIER : 1);
+        if (best.head) acc.head = true;
         damage.set(best.id, acc);
       }
     }
@@ -496,7 +504,7 @@ export class CombatState {
     this.events.push({ type: 'shot', by: f.id, weapon: kind, rarity, origin: round2(origin), ends, hits });
     for (const [victim, d] of damage) {
       stats.hits++;
-      this.applyDamage(victim, f.id, kind, Math.min(kind === 'sniper' ? HEALTH.max : HEALTH.maxShotDamage, roundDamage(d.amount)), d.at, d.distance, ctx.tick);
+      this.applyDamage(victim, f.id, kind, Math.min(d.head ? MAX_HEADSHOT_DAMAGE : HEALTH.maxShotDamage, roundDamage(d.amount)), d.at, d.distance, ctx.tick, d.head);
     }
   }
 
@@ -538,7 +546,7 @@ export class CombatState {
     }
   }
 
-  private applyDamage(victim: string, by: string, weapon: AttackKind, amount: number, at: Vec3, distance: number, tick: number): void {
+  private applyDamage(victim: string, by: string, weapon: AttackKind, amount: number, at: Vec3, distance: number, tick: number, head = false): void {
     const v = this.fighters.get(victim);
     if (!v || v.dead || !this.active || v.protection > 0 || !(amount > 0) || !Number.isFinite(amount)) return;
     if (v.airProtected || (v.descending && weapon === 'fall')) return;
@@ -557,7 +565,7 @@ export class CombatState {
       this.log.push({ tick, kind: 'damage', attacker: by, victim, weapon, amount, distance: Math.round(distance * 10) / 10 });
     }
     if (v.heal) v.heal = null; // recibir daño cancela la curación
-    this.events.push({ type: 'damage', victim, by, weapon, amount, hp: v.hp, at: round2(at) });
+    this.events.push({ type: 'damage', victim, by, weapon, amount, hp: v.hp, at: round2(at), ...(head ? { head: true } : {}) });
     if (v.hp <= 0) {
       v.dead = true;
       v.lives = Math.max(0, v.lives - 1);

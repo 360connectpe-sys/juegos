@@ -58,7 +58,7 @@ import type { ClientCombatEvent } from '@/net/CombatView';
 import { fullVitals } from '@/net/CombatView';
 import type { Vitals } from '@shared/combat/CombatState';
 import { packGear, unpackGear } from '@shared/combat/gear';
-import { applySpread, rayHitbox, raySniperHead } from '@shared/combat/hitscan';
+import { applySpread, rayHead, rayHitbox } from '@shared/combat/hitscan';
 import { AIM_PITCH_LIMIT, directionFromAim, EYE_HEIGHT, MELEE, rarityOf, WEAPON_STATS } from '@shared/combat/weapons';
 import { createRng } from '@shared/random';
 import { wrapAngle } from '@shared/math';
@@ -310,6 +310,7 @@ export class Game {
       if (first) this.avatar.pushState(first, true);
       this.avatar.render(1, 0);
       this.cameras = new CameraController(this.engine.iso, (o, d, max, r) => physics.castCameraSphere(o, d, max, r));
+      this.cameras.horizontalFov = this.pendingFov;
       this.engine.onResize = (aspect) => this.cameras?.resize(aspect);
       this.cameras.resize(this.engine.aspect ?? 1);
       this.cameras.setMode(this.pendingMode, first?.yaw ?? 0);
@@ -581,12 +582,10 @@ export class Game {
       const origin = { x: o.x, y: o.y, z: o.z };
       const dir = { x: f.x, y: f.y, z: f.z };
       let t = physics.castStatic(origin, dir, 150) ?? 150;
-      const inv = session.match.inventory;
-      const sniper = inv?.slots[inv.selected]?.kind === 'sniper';
       for (const st of session.players()) {
         if (st.id === session.localPlayerId || unpackGear(st.gear).dead) continue;
         const h = rayHitbox(origin, dir, st.position, t);
-        const head = sniper ? raySniperHead(origin,dir,st.position,t) : null;
+        const head = rayHead(origin,dir,st.position,t);
         if (h !== null) t = h;
         if (head !== null) t = Math.min(t,head);
       }
@@ -740,9 +739,9 @@ export class Game {
         break;
       case 'damage':
         if (e.by === me) {
-          this.overlay?.damage(e.at, e.amount, e.hp <= 0);
-          this.overlay?.hit(e.hp <= 0);
-          this.sound.play(e.hp <= 0 ? 'kill' : 'hit');
+          // Fase 17.1: solo la cruz confirmada (sin números flotantes); cabeza en amarillo.
+          this.overlay?.hit(e.hp <= 0, !!e.head);
+          this.sound.play(e.hp <= 0 ? 'kill' : e.head ? 'headshot' : 'hit');
         }
         if (e.victim === me) {
           this.overlay?.hurtFlash();
@@ -769,6 +768,7 @@ export class Game {
         break;
       case 'empty':
         this.sound.play('empty');
+        this.events.emit('notice', 'noammo');
         break;
       case 'respawn':
         break;
@@ -930,10 +930,11 @@ export class Game {
     const cpos = this.engine.activeCamera.position;
     this.stormView?.update(battle?.phase === 'running' ? battle.zone.current : null, dt, !!battle && battle.phase === 'running' && !contains(battle.zone.current, p), cpos.x, cpos.z);
     const opticalItem = this.session?.match.inventory?.slots[this.session.match.inventory.selected];
-    const optic: 1|2|4 = opticalItem?.kind === 'sniper' ? 4 : opticalItem?.scope === 'x2' ? 2 : 1;
+    // Fase 17.1: sin x4; el francotirador lleva la misma mira x2 fija.
+    const optic: 1|2 = opticalItem?.kind === 'sniper' || opticalItem?.scope === 'x2' ? 2 : 1;
     const ads = this.lastAiming && !this.inputSuspended && !this.vitals.dead && !this.vitals.descending && this.vitals.reload <= 0 && !!opticalItem && isWeapon(opticalItem.kind);
     if(cameras) { cameras.aiming=ads; cameras.magnification=optic; }
-    this.overlay?.setScope(ads && optic > 1 ? optic as 2|4 : 0);
+    this.overlay?.setScope(ads && optic > 1 ? 2 : 0);
     const zoom = this.input.consumeZoom();
     if (cameras) {
       if (zoom !== 0 && !this.inputSuspended) cameras.addZoom(zoom);
@@ -1080,6 +1081,17 @@ export class Game {
     this.engine.activeCamera = cameras.camera;
     this.events.emit('camera', mode);
   }
+
+  /** Fase 17.1: FOV horizontal (1ª/3ª persona), apuntado mantenido/conmutado e historial de bajas. */
+  setViewSettings(v: { fov: number; aimMode: 'toggle' | 'hold'; killFeed: boolean }): void {
+    if (this.cameras) this.cameras.horizontalFov = v.fov;
+    this.pendingFov = v.fov;
+    this.input.touch.aimHold = v.aimMode === 'hold';
+    if (v.aimMode === 'hold' && this.input.touch.aiming) this.input.touch.setAimHeld(false);
+    this.killFeedEnabled = v.killFeed;
+  }
+  killFeedEnabled = false;
+  private pendingFov: number | null = null;
 
   /** Fase 17: intensidad de la asistencia de apuntado (0 = no) y recogida automática. */
   setAssists(aimAssist: number, autoPickup: boolean): void {

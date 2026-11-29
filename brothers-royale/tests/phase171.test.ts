@@ -51,3 +51,57 @@ describe('fase 17.1 A2: objetos nunca dentro de paredes ni al otro lado', () => 
     ph.dispose();
   });
 });
+
+import { CombatState, type AttackContext, type CombatEvent } from '@shared/combat/CombatState';
+import { addItem, magOf } from '@shared/inventory';
+import { Buttons } from '@shared/types';
+import { HEADSHOT_MULTIPLIER, MAX_HEADSHOT_DAMAGE, WEAPON_STATS } from '@shared/combat/weapons';
+import { verticalFov } from '@/game/camera/CameraController';
+
+function gun(kind: 'rifle' | 'pistol' | 'sniper', mag?: number, reserve = 30) {
+  const match = new MatchState([], 7); match.addPlayer('a'); match.addPlayer('b');
+  let inv = addItem(match.inventory('a')!, { kind, qty: 1, ...(mag !== undefined ? { mag } : {}) }).inventory;
+  inv = addItem(inv, { kind: kind === 'pistol' ? 'ammo_light' : 'ammo_medium', qty: reserve }).inventory;
+  if (reserve === 0) inv.ammo.ammo_medium = inv.ammo.ammo_light = 0;
+  inv.selected = 1; match.setInventory('a', inv);
+  const combat = new CombatState(match, 7); combat.addFighter('a'); combat.addFighter('b');
+  let seq = 0;
+  const ctx = (): AttackContext => ({ feet: { x: 0, y: 0, z: 0 }, grounded: true, speed: 0, dt: 1.5, tick: seq, targets: () => [{ id: 'b', feet: { x: 0, y: 0, z: 10 } }], castStatic: () => null });
+  const shoot = (pitch: number) => { combat.step('a', { seq: ++seq, moveX: 0, moveZ: 0, aimYaw: 0, aimPitch: pitch, buttons: Buttons.FIRE | Buttons.AIM }, ctx()); return combat.drain() as CombatEvent[]; };
+  return { match, combat, shoot };
+}
+
+describe('fase 17.1 B: cabeza ×1,2, recarga automática y FOV', () => {
+  it('cabeza ×1,2 en todas las armas (nunca doble impacto); cuerpo sin cambios', () => {
+    for (const kind of ['rifle', 'pistol', 'sniper'] as const) {
+      const body = gun(kind).shoot(Math.atan2(-0.5, 10)).filter((e) => e.type === 'damage');
+      const head = gun(kind).shoot(Math.atan2(0.25, 10)).filter((e) => e.type === 'damage');
+      expect(body).toHaveLength(1); expect(head).toHaveLength(1);
+      const b = body[0] as Extract<CombatEvent, { type: 'damage' }>, h = head[0] as Extract<CombatEvent, { type: 'damage' }>;
+      expect(b.head).toBeUndefined(); expect(h.head).toBe(true);
+      expect(h.amount).toBeCloseTo(Math.min(MAX_HEADSHOT_DAMAGE, b.amount * HEADSHOT_MULTIPLIER), 1);
+    }
+    expect(MAX_HEADSHOT_DAMAGE).toBe(78);
+    expect(WEAPON_STATS.sniper.damage).toBe(65);
+  });
+
+  it('cargador a 0 con reserva → recarga sola; sin reserva → aviso; lleno → nada', () => {
+    const a = gun('rifle', 1, 30);
+    a.shoot(Math.atan2(-0.5, 10));
+    expect(a.combat.vitals('a')!.reload).toBeGreaterThan(0);
+    const b = gun('rifle', 1, 0);
+    const ev = b.shoot(Math.atan2(-0.5, 10));
+    expect(ev.some((e) => e.type === 'empty')).toBe(true);
+    expect(b.combat.vitals('a')!.reload).toBe(0);
+    const c = gun('rifle', undefined, 30);
+    c.shoot(Math.atan2(-0.5, 10));
+    expect(c.combat.vitals('a')!.reload).toBe(0);
+    expect(magOf(c.match.inventory('a')!.slots[1]!)).toBe(WEAPON_STATS.rifle.magazine - 1);
+  });
+
+  it('FOV horizontal → vertical según el aspecto', () => {
+    expect(verticalFov(90, 1)).toBeCloseTo(90);
+    expect(verticalFov(90, 16 / 9)).toBeCloseTo(58.7, 0);
+    expect(verticalFov(100, 2.16)).toBeLessThan(verticalFov(100, 16 / 9));
+  });
+});

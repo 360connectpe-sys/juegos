@@ -180,7 +180,13 @@ export function TouchControls({ touch, layout = defaultHudLayout(), mode = 'isom
   // Mira conmutable: una pulsación la activa, otra la desactiva.
   const onAimToggle = (e: PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    setAimOn(touch.toggleAim());
+    setAimOn(touch.aimHold ? touch.setAimHeld(true) : touch.toggleAim());
+  };
+  // Fase 17.1: en modo «mantener», soltar (o cancelar) el botón deja de apuntar.
+  const onAimRelease = (e: PointerEvent<HTMLButtonElement>) => {
+    if (!touch.aimHold) return;
+    e.preventDefault();
+    setAimOn(touch.setAimHeld(false));
   };
 
   const onJumpDown = (e: PointerEvent<HTMLButtonElement>) => {
@@ -281,6 +287,9 @@ export function TouchControls({ touch, layout = defaultHudLayout(), mode = 'isom
                 className={`touch__btn touch__action touch__action--aim${aimOn ? ' is-on is-toggled' : ''}`}
                 aria-pressed={aimOn}
                 onPointerDown={onAimToggle}
+                onPointerUp={onAimRelease}
+                onPointerCancel={onAimRelease}
+                onPointerLeave={onAimRelease}
                 onContextMenu={(e) => e.preventDefault()}
               >
                 {b.label}

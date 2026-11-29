@@ -1,3 +1,4 @@
+import { ITEMS } from '@shared/items';
 import { describe, expect, it } from 'vitest';
 import { CharacterBody } from '@/physics/CharacterBody';
 import { loadRapier, PhysicsWorld } from '@/physics/PhysicsWorld';
@@ -180,7 +181,7 @@ describe('fase 17: inventario y recogida automática', () => {
     expect(woodTotal(m, b)).toBe(total);
   });
 
-  it('recogida automática: munición y madera sí, armas y botiquines no; respeta el tope y la visión', () => {
+  it('recogida automática: munición y madera sí, armas no; respeta el tope y la visión', () => {
     const { m } = setup();
     m.applyOp('a', { op: 'drop', slot: 1 }, feet);
     m.applyOp('a', { op: 'dropAmmo', kind: 'ammo_medium', qty: 30 }, feet);
@@ -193,7 +194,7 @@ describe('fase 17: inventario y recogida automática', () => {
     expect([...m.pickups.values()].some((p) => p.item.kind === 'rifle')).toBe(true);
     expect(m.totals()).toEqual(before);
     // Con la bolsa llena no recoge (no se pierde nada).
-    m.setInventory('b', { ...m.inventory('b')!, ammo: { ...m.inventory('b')!.ammo, ammo_medium: 180 } });
+    m.setInventory('b', { ...m.inventory('b')!, ammo: { ...m.inventory('b')!.ammo, ammo_medium: ITEMS.ammo_medium.stack } });
     m.applyOp('a', { op: 'dropAmmo', kind: 'ammo_medium', qty: 30 }, feet);
     expect(m.autoCollect('b', feet)).toBe(0);
   });
@@ -322,5 +323,29 @@ describe('fase 17: servidor autoritativo', () => {
       w.queueInput('a', { ...emptyInput(++seq), ...dir, buttons: Buttons.SPRINT | Buttons.CROUCH }); w.step();
       expect(a.body.state.locomotion).toBe('slide');
     } finally { w.dispose(); BattleRound.defaultTransport = prev; }
+  });
+});
+
+describe('fase 17.1: recogida automática de botiquines', () => {
+  it('apila o usa un hueco libre; nunca reemplaza ni consume; con todo lleno no recoge', () => {
+    const m = new MatchState([], 7);
+    m.addPlayer('a'); m.addPlayer('b');
+    let inv = m.inventory('a')!;
+    inv = addItem(inv, { kind: 'medkit', qty: 3 }).inventory;
+    m.setInventory('a', { ...inv, selected: 1 });
+    m.applyOp('a', { op: 'drop', slot: 1 }, { x: 0, y: 0, z: 0 });
+    // b tiene botiquines (2) y armas en los demás huecos: apila 1 y el resto va a… ningún hueco libre.
+    let b = m.inventory('b')!;
+    b = addItem(b, { kind: 'medkit', qty: 2 }).inventory;
+    for (const k of ['pistol', 'rifle', 'smg'] as const) b = addItem(b, { kind: k, qty: 1 }).inventory;
+    m.setInventory('b', { ...b, selected: 2 });
+    const before = m.totals();
+    expect(m.autoCollect('b', { x: 0, y: 0, z: 0 })).toBe(1);
+    const after = m.inventory('b')!;
+    expect(after.slots.filter((s) => s?.kind === 'medkit').reduce((n, s) => n + s!.qty, 0)).toBe(3);
+    expect(after.slots.map((s) => s?.kind)).toEqual(['axe', 'medkit', 'pistol', 'rifle', 'smg']); // nada reemplazado
+    expect([...m.pickups.values()][0]!.item).toEqual({ kind: 'medkit', qty: 2 });
+    expect(m.totals()).toEqual(before);
+    expect(m.autoCollect('b', { x: 0, y: 0, z: 0 })).toBe(0); // ya no cabe
   });
 });

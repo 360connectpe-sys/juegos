@@ -56,7 +56,8 @@ export interface Pickup {
 
 export type InteractTarget = { type: 'chest'; id: number; distance: number } | { type: 'pickup'; id: number; distance: number };
 
-export type NoticeCode = 'full' | 'opened' | 'gone';
+/** `noammo` (fase 17.1) solo lo genera el cliente al recibir el evento de combate `empty`. */
+export type NoticeCode = 'full' | 'opened' | 'gone' | 'noammo';
 
 export type MatchEvent =
   | { type: 'chestOpened'; chestId: number; by: string }

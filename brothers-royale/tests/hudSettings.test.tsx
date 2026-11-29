@@ -33,6 +33,9 @@ describe('ajustes guardados', () => {
     expect(parseSettings({ perspective: 'cenital', lookSensitivity: 99, aimSensitivity: -1, invertY: 'sí', aimAssist: 7, autoPickup: 'no' })).toEqual({
       aimAssist: 1,
       autoPickup: true,
+      aimMode: 'toggle',
+      killFeed: false,
+      fov: 90,
       perspective: 'isometric',
       lookSensitivity: 3,
       aimSensitivity: 0.2,
@@ -42,8 +45,8 @@ describe('ajustes guardados', () => {
   });
   it('guardar, cargar y restablecer', () => {
     const st = memStore();
-    saveSettings({ perspective: 'first', lookSensitivity: 1.5, aimSensitivity: 0.4, invertY: true, aimAssist: 0.5, autoPickup: true }, st);
-    expect(loadSettings(st)).toEqual({ perspective: 'first', lookSensitivity: 1.5, aimSensitivity: 0.4, invertY: true, aimAssist: 0.5, autoPickup: true });
+    saveSettings({ perspective: 'first', lookSensitivity: 1.5, aimSensitivity: 0.4, invertY: true, aimAssist: 0.5, autoPickup: true, aimMode: 'hold', killFeed: true, fov: 80 }, st);
+    expect(loadSettings(st)).toEqual({ perspective: 'first', lookSensitivity: 1.5, aimSensitivity: 0.4, invertY: true, aimAssist: 0.5, autoPickup: true, aimMode: 'hold', killFeed: true, fov: 80 });
     st.setItem(SETTINGS_KEY, '{roto');
     expect(loadSettings(st)).toEqual(DEFAULT_SETTINGS);
     saveSettings({ ...DEFAULT_SETTINGS, perspective: 'third' }, st);

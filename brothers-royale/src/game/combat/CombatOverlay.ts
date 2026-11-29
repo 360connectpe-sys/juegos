@@ -107,9 +107,11 @@ export class CombatOverlay {
     m.el.style.display = '';
   }
 
-  hit(kill: boolean): void {
-    this.hitT = kill ? 0.35 : 0.18;
+  /** Fase 17.1: cruz confirmada por la autoridad: blanca (cuerpo), amarilla (cabeza), roja y mayor (eliminación). */
+  hit(kill: boolean, head = false): void {
+    this.hitT = kill ? 0.4 : 0.2;
     this.hitmarker.classList.toggle('hitmarker--kill', kill);
+    this.hitmarker.classList.toggle('hitmarker--head', head && !kill);
   }
 
   /** Zombi apuntado (o null): barra de vida sobre su cabeza. */
@@ -142,7 +144,7 @@ export class CombatOverlay {
   /**
    * @param crosshairPx semiapertura de la mira en px (0 = oculta).
    */
-  setScope(zoom: 0 | 2 | 4): void {
+  setScope(zoom: 0 | 2): void {
     if(this.scopeZoom===zoom)return;
     this.scopeZoom=zoom; this.scope.style.display=zoom?'':'none'; this.scope.dataset.zoom=String(zoom);
     this.scope.querySelector('.optic__label')!.textContent=zoom ? `x${zoom}` : '';
@@ -178,6 +180,7 @@ export class CombatOverlay {
     if (crosshairPx > 0) this.crosshair.style.setProperty('--gap', `${Math.min(80, crosshairPx).toFixed(1)}px`);
     this.hitT = Math.max(0, this.hitT - dt);
     this.hitmarker.style.opacity = this.hitT > 0 ? String(Math.min(1, this.hitT * 8)) : '0';
+    if (this.hitT > 0) this.hitmarker.style.transform = `scale(${(1 + this.hitT * 0.6).toFixed(2)})`;
     this.hurtT = Math.max(0, this.hurtT - dt);
     this.hurt.style.opacity = this.hurtT > 0 ? String(this.hurtT * 1.4) : '0';
     if (this.barOn) {

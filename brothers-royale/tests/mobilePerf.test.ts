@@ -85,6 +85,6 @@ describe('sin basura por frame', () => {
     expect(rayHitbox(o, { x: 0, y: 0, z: 1 }, { x: 10, y: 0, z: 0 }, 100)).toBeNull();
     expect(rayHitbox({ x: 10, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }, 5)).toBe(0); // dentro
     const down = rayHitbox({ x: 10, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, { x: 10, y: 0, z: 0 }, 100)!;
-    expect(down).toBeCloseTo(5 - (1.3 + 0.42), 6); // semiesfera superior
+    expect(down).toBeCloseTo(5 - (1.14 + 0.42), 6); // semiesfera superior (fase 17.1: el cuerpo acaba en 1,56 m)
   });
 });

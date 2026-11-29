@@ -35,7 +35,7 @@ export class CameraController {
   lastHit: number | null = null;
   /** Apuntando (1ª/3ª): la cámara se acerca un poco (solo vista). */
   aiming = false;
-  magnification: 1 | 2 | 4 = 1;
+  magnification: 1 | 2 = 1;
   private zoomK = 1;
   private readonly forwardVec = new Vector3();
   private readonly focusPoint = new Vector3();
@@ -59,8 +59,19 @@ export class CameraController {
     this.look.yaw = characterYaw;
     this.look.pitch = mode === 'first' ? 0 : 0.25;
     this.distance = this.desiredDistance;
-    this.perspective.fov = mode === 'first' ? CAMERA_RIG.firstFov : CAMERA_RIG.fov;
+    this.perspective.fov = this.baseFov();
     this.perspective.updateProjectionMatrix();
+  }
+
+  /**
+   * Fase 17.1: campo de visión HORIZONTAL elegido (60-100°) o null = el de fábrica. Se convierte
+   * al vertical que usa Three con el aspecto real: en pantallas anchas no se deforma.
+   */
+  horizontalFov: number | null = null;
+  private baseFov(): number {
+    const def = this.mode === 'first' ? CAMERA_RIG.firstFov : CAMERA_RIG.fov;
+    if (this.horizontalFov === null) return def;
+    return verticalFov(this.horizontalFov, this.perspective.aspect || 16 / 9);
   }
 
   resize(aspect: number): void {
@@ -122,7 +133,7 @@ export class CameraController {
     }
     if (this.iso.camera.zoom !== 1) { this.iso.camera.zoom = 1; this.iso.camera.updateProjectionMatrix(); }
     const cam = this.perspective;
-    const base = this.mode === 'first' ? CAMERA_RIG.firstFov : CAMERA_RIG.fov;
+    const base = this.baseFov();
     const targetK = optical > 1 ? (2*Math.atan(Math.tan(base*Math.PI/360)/optical)*180/Math.PI)/base : this.aiming ? CAMERA_RIG.aimZoom : 1;
     this.zoomK = dt > 0 ? this.zoomK + (targetK - this.zoomK) * Math.min(1, dt * 14) : targetK;
     const fov = base * this.zoomK;
@@ -164,4 +175,11 @@ export class CameraController {
     this.distance = dt > 0 ? smoothCameraDistance(this.distance, allowed, dt) : allowed;
     cam.position.set(head.x + dir.x * this.distance, head.y + dir.y * this.distance, head.z + dir.z * this.distance);
   }
+}
+
+/** Fase 17.1: FOV vertical (°) equivalente a un FOV horizontal (°) con un aspecto dado; acotado 30-100°. */
+export function verticalFov(horizontalDeg: number, aspect: number): number {
+  const h = (Math.max(1, Math.min(170, horizontalDeg)) * Math.PI) / 180;
+  const v = (2 * Math.atan(Math.tan(h / 2) / Math.max(0.3, aspect)) * 180) / Math.PI;
+  return Math.max(30, Math.min(100, v));
 }

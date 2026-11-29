@@ -17,12 +17,19 @@ export interface GameSettings {
   aimAssist: number;
   /** Fase 17: recoger munición y madera al pasar cerca. */
   autoPickup: boolean;
+  /** Fase 17.1: apuntar manteniendo pulsado o tocando para activar/desactivar (táctil). */
+  aimMode: 'toggle' | 'hold';
+  /** Fase 17.1: historial de eliminaciones (desactivado por defecto). */
+  killFeed: boolean;
+  /** Fase 17.1: campo de visión HORIZONTAL (°) en 1ª y 3ª persona. */
+  fov: number;
 }
 
 export const SETTINGS_LIMITS = {
   lookSensitivity: { min: 0.2, max: 3, step: 0.05 },
   aimSensitivity: { min: 0.2, max: 1.5, step: 0.05 },
   aimAssist: { min: 0, max: 1, step: 0.05 },
+  fov: { min: 60, max: 100, step: 1 },
 } as const;
 
 export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
@@ -32,6 +39,9 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   invertY: false,
   aimAssist: 0.5,
   autoPickup: true,
+  aimMode: 'toggle',
+  killFeed: false,
+  fov: 90,
 });
 
 export const SETTINGS_KEY = 'br.settings.v1';
@@ -49,6 +59,9 @@ export function parseSettings(raw: unknown): GameSettings {
     invertY: typeof o.invertY === 'boolean' ? o.invertY : DEFAULT_SETTINGS.invertY,
     aimAssist: num(o.aimAssist, DEFAULT_SETTINGS.aimAssist, SETTINGS_LIMITS.aimAssist),
     autoPickup: typeof o.autoPickup === 'boolean' ? o.autoPickup : DEFAULT_SETTINGS.autoPickup,
+    aimMode: o.aimMode === 'hold' || o.aimMode === 'toggle' ? o.aimMode : DEFAULT_SETTINGS.aimMode,
+    killFeed: typeof o.killFeed === 'boolean' ? o.killFeed : DEFAULT_SETTINGS.killFeed,
+    fov: Math.round(num(o.fov, DEFAULT_SETTINGS.fov, SETTINGS_LIMITS.fov)),
   };
 }
 

@@ -74,9 +74,9 @@ describe('objetos e inventario', () => {
     inv = addItem(inv, { kind: 'medkit', qty: 2 }).inventory;
     expect(inv.slots[1]).toEqual({ kind: 'medkit', qty: 3 });
     expect(inv.slots[2]).toEqual({ kind: 'medkit', qty: 1 });
-    const a = addItem(inv, { kind: 'ammo_shells', qty: 50 });
-    expect(a.inventory.ammo.ammo_shells).toBe(30);
-    expect(a.leftover).toEqual({ kind: 'ammo_shells', qty: 20 });
+    const a = addItem(inv, { kind: 'ammo_shells', qty: 60 });
+    expect(a.inventory.ammo.ammo_shells).toBe(45); // fase 17.1: tope 45 (antes 30)
+    expect(a.leftover).toEqual({ kind: 'ammo_shells', qty: 15 });
     inv = addItem(a.inventory, { kind: 'rifle', qty: 1, rarity: 'rare' }).inventory;
     inv = addItem(inv, { kind: 'pistol', qty: 1, rarity: 'common' }).inventory;
     expect(canTake(inv, { kind: 'smg', qty: 1 })).toBe(false);

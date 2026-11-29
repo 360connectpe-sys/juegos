@@ -4,6 +4,7 @@ import type { InputDevice } from '@/game/input/sources';
 import type { NoticeCode } from '@shared/match/MatchState';
 
 const NOTICE: Record<NoticeCode, string> = {
+  noammo: 'Sin munición',
   full: 'Inventario lleno: elige un hueco con un objeto para cambiarlo',
   opened: 'Ese cofre ya está abierto',
   gone: 'Alguien lo recogió antes',

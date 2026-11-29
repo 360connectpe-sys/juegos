@@ -38,7 +38,8 @@ describe('validación en el cliente de lo que llega del servidor', () => {
     expect(isValidCombatEvent({ type: 'explode' })).toBe(false);
     const dmg = { type: 'damage', victim: 'b', by: 'a', weapon: 'rifle', amount: 24, hp: 76, at: v3 };
     expect(isValidDamageEvent(dmg)).toBe(true);
-    expect(isValidDamageEvent({ ...dmg, amount: HEALTH.maxShotDamage + 1 })).toBe(false); // nunca un "one-shot"
+    expect(isValidDamageEvent({ ...dmg, amount: HEALTH.maxShotDamage + 1, head: true })).toBe(true); // cabeza ×1,2 (máx. 78)
+    expect(isValidDamageEvent({ ...dmg, amount: 79 })).toBe(false); // nunca un "one-shot"
     expect(isValidDamageEvent({ ...dmg, at: { x: 1 } })).toBe(false);
   });
 

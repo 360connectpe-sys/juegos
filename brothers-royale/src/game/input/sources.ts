@@ -322,6 +322,15 @@ export class TouchSource implements InputSource {
     return this.aimToggle;
   }
 
+  /** Fase 17.1: «mantener para apuntar» (false = tocar para activar/desactivar). */
+  aimHold = false;
+  /** Modo mantener: el botón fija el estado mientras se pulsa. */
+  setAimHeld(on: boolean): boolean {
+    this.aimToggle = on;
+    this.activity = true;
+    return on;
+  }
+
   /** Fase 15: agacharse conmutable (botón Agachar). Devuelve el nuevo estado. */
   toggleCrouch(): boolean {
     this.crouchToggle = !this.crouchToggle;

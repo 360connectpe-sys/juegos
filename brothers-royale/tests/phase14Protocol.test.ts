@@ -54,11 +54,11 @@ describe('fase 14 · contrato básico',()=>{
     const inv=m.inventory('a')!;inv.slots[0]!.scope='x2';expect(isValidInventory(inv)).toBe(false);
     expect(isValidPickup({id:1,x:0,y:0,z:0,item:{kind:'sniper',qty:1,scope:'x2'}})).toBe(false);
   });
-  it('francotirador: 65 cuerpo, 100 cabeza, cinco balas, 1.5 s y recarga de 3 s',()=>{
+  it('francotirador: 65 cuerpo, 78 cabeza (×1,2 desde 17.1), cinco balas, 1.5 s y recarga de 3 s',()=>{
     expect(WEAPON_STATS.sniper).toMatchObject({damage:65,magazine:5,fireRate:1/1.5,range:150});
     expect(reloadSeconds('sniper','epic')).toBe(3);
     const body=shotFixture(Math.atan2(-.5,10));body.shoot();expect(body.combat.vitals('b')!.hp).toBe(35);
-    const head=shotFixture(Math.atan2(.25,10));head.shoot();expect(head.combat.vitals('b')!.hp).toBe(0);
+    const head=shotFixture(Math.atan2(.25,10));head.shoot();expect(head.combat.vitals('b')!.hp).toBe(22);
     expect(magOf(head.match.inventory('a')!.slots[1]!)).toBe(4);
   });
   it('las paredes bloquean también la cabeza',()=>{
@@ -73,9 +73,10 @@ describe('fase 14 · contrato básico',()=>{
   it('no permite disparar durante el descenso',()=>{
     const f=shotFixture();f.combat.beginDescent('a');f.shoot();expect(magOf(f.match.inventory('a')!.slots[1]!)).toBe(5);
   });
-  it('el cliente admite 100 de daño solo en categorías autorizadas',()=>{
-    const damage={type:'damage',victim:'b',by:'a',weapon:'sniper',amount:100,hp:0,at:feet};
-    expect(isValidDamageEvent(damage)).toBe(true);expect(isValidDamageEvent({...damage,weapon:'rifle'})).toBe(false);
+  it('el cliente admite 100 de daño solo en categorías autorizadas (disparos: máx. 78 en la cabeza)',()=>{
+    const damage={type:'damage',victim:'b',by:'a',weapon:'fall',amount:100,hp:0,at:feet};
+    expect(isValidDamageEvent(damage)).toBe(true);expect(isValidDamageEvent({...damage,weapon:'sniper'})).toBe(false);
+    expect(isValidDamageEvent({...damage,weapon:'sniper',amount:78,head:true})).toBe(true);
   });
   it('cofres deterministas incluyen miras y francotirador; zombis solo munición/curación',()=>{
     const loot=Array.from({length:100},(_,i)=>rollChestLoot(7,i)).flat();

@@ -6,14 +6,15 @@
 import { ITEMS, WEAPONS, type AmmoKind, type ItemStack, type Rarity } from '../items';
 import { createRng, hash2 } from '../random';
 
-const AMMO_RANGE: Record<AmmoKind, [number, number]> = {
-  // Fase 16: +50 % (antes 30-60 / 20-40 / 6-12).
-  ammo_light: [45, 90],
-  ammo_medium: [30, 60],
-  ammo_shells: [9, 18],
+export const AMMO_RANGE: Record<AmmoKind, [number, number]> = {
+  // Fase 16: +50 % (antes 30-60 / 20-40 / 6-12). Fase 17.1: otro +50 % (antes 45-90 / 30-60 / 9-18);
+  // cartuchos algo más (+60 %) porque la escopeta y el francotirador se quedaban sin munición antes.
+  ammo_light: [68, 135],
+  ammo_medium: [45, 90],
+  ammo_shells: [15, 29],
 };
 
-const int = (rng: () => number, [a, b]: [number, number]) => a + Math.floor(rng() * (b - a + 1));
+export const int = (rng: () => number, [a, b]: [number, number]) => a + Math.floor(rng() * (b - a + 1));
 
 /** Semilla del cofre: mezcla estable de la semilla de partida y el id. */
 export const chestSeed = (matchSeed: number, chestId: number): number => Math.floor(hash2(matchSeed | 0, chestId, 0x10a7) * 0xffffffff);

@@ -4,7 +4,7 @@
  */
 import type { Rng } from '../random';
 import type { Vec3 } from '../types';
-import { HITBOX } from './weapons';
+import { HEAD, HITBOX } from './weapons';
 
 /**
  * Distancia a lo largo del rayo (origen `o`, dirección unitaria `d`) hasta la
@@ -92,10 +92,10 @@ export function hitboxAxisPoint(feet: Vec3, p: Vec3): Vec3 {
   return { x: feet.x, y, z: feet.z };
 }
 
-/** Solo francotirador: cabeza de radio 25 cm, centro a 1,75 m de los pies. */
-export function raySniperHead(o: Vec3, d: Vec3, feet: Vec3, maxDist: number): number | null {
-  const x=o.x-feet.x, y=o.y-feet.y-1.75, z=o.z-feet.z;
-  const b=x*d.x+y*d.y+z*d.z, c=x*x+y*y+z*z-0.25*0.25;
+/** Fase 17.1: cabeza (todas las armas): esfera `HEAD` sobre los pies. */
+export function rayHead(o: Vec3, d: Vec3, feet: Vec3, maxDist: number): number | null {
+  const x=o.x-feet.x, y=o.y-feet.y-HEAD.y, z=o.z-feet.z;
+  const b=x*d.x+y*d.y+z*d.z, c=x*x+y*y+z*z-HEAD.radius*HEAD.radius;
   const disc=b*b-c;
   if(disc<0)return null;
   const t=c<=0?0:-b-Math.sqrt(disc);
