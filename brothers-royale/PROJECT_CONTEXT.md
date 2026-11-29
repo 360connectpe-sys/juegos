@@ -2,8 +2,41 @@
 
 Este documento basta para continuar el trabajo en una sesión nueva sin el historial anterior.
 Léelo junto con `CLAUDE.md` (reglas permanentes) y `PROJECT.md` (bitácora detallada por fase).
-Estado: fase 17 publicada (9c159f2 / 2c88f40, v14, build 6a2a859fdf464d22); fase 17.1 preparada en ramas independientes, sin publicar (v15).
+Estado remoto comprobado el 29-11-2026: desarrollo `d4b12b6`, beta `3071080` (fase 17.1, v15). Fase 17.2 preparada en ramas independientes; SIN publicar.
 
+
+## Fase 17.2 — auditoría independiente y eficiencia móvil (preparada, SIN publicar)
+
+Base: desarrollo `d4b12b6`, beta `3071080`, build anterior `3acf551b87b74cb6`.
+Ramas locales: `codex/brothers-royale-phase17-2` y `codex/brothers-royale-phase17-2-beta`.
+**Build preparado `842de0eb90b4f7e8`, protocolo v15 sin cambios de formato, mapa, lobby ni balance.**
+
+- Reconciliación: comparar todos los campos deterministas, sin tolerancias que omitan autoridad;
+  regenerar el historial predicho después de cada resimulación; ignorar ACK regresivos. Copia profunda
+  del límite de descenso. Conserva el atajo cuando el estado es realmente idéntico.
+- Botín: índice espacial compartido servidor/offline; protección de objetos soltados sin contaminar
+  pilas públicas, liberada al alejarse; consolidación con visión. Recuperación repartida, máximo dos
+  consultas de objetos por tick, en lugar de barridos simultáneos. Inventario: solo el snapshot final
+  por jugador/tick (eventos públicos y avisos íntegros).
+- Render: frustum/distancia común para botín, límite GPU sin descartar objetos lógicos, upload parcial
+  de matrices; interiores estables no reescriben materiales; conserva todos los rangos de actualización
+  de edificios; libera el buffer instanciado de suministros al salir.
+- Móvil: la resolución adaptativa atiende caídas sostenidas >250 ms; cada cambio de tamaño/DPR escribe
+  una vez el buffer y los tamaños repetidos no lo reasignan. Audio suspendido: un resume pendiente y
+  una fuente silenciosa; liberación explícita de fuentes. Consultas compatibles sin AbortSignal.any/timeout.
+  PWA retira listeners y no aplica actualizaciones mientras se está conectando.
+- Diagnóstico local existente (1 Hz, 300 muestras): añade geometrías/texturas/programas GPU, resizes,
+  fuentes de audio y ticks resimulados. Son contadores, no memoria GPU en bytes ni telemetría externa.
+- Medidas dirigidas: 256 objetos/8 consultas → candidatos de recogida 2048 → 8; recuperación 256 → ≤2
+  consultas/tick; ocho recogidas × ocho jugadores → 64 → 8 snapshots privados; fixture de 300 objetos
+  mantiene los 300 y anima uno en cámara. JS+CSS gzip 2.049.630 → 2.051.502 bytes (+0,09 %, no reducción).
+- Validación: **213 pruebas dirigidas OK en 26 archivos**, incluidos 22 casos nuevos; tipos, build cliente,
+  servidor y Pages OK. Conservadas las pruebas previas; no se repitió la suite completa de 516 ni las
+  reproducciones prolongadas de Claude. `dist/` y `jugar/` idénticos; rutas PWA verificadas.
+- Beta preparada con el mismo build, WSS existente y dos generaciones de chunks; solo ramas locales.
+  **No se desplegó Render/Pages ni se alteró main.** Pendiente autorización para cualquier publicación.
+- **No se ha demostrado la causa de 60 → 1 FPS en iPhone ni 60 FPS sostenibles**. Sin iPhone/Android
+  físicos ni medición WebKit/GPU/temperatura. Ver `PHASE-17.2.md` para fallos, métricas y reproducción.
 
 ## Fase 17.1 — correcciones críticas, equilibrio, mapa y lobby (preparada, SIN publicar)
 

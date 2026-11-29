@@ -1004,6 +1004,7 @@ export class Game {
     this.wasAloft = aloft;
     if (this.chestView) { this.chestView.body.visible = this.chestView.lid.visible = !aloft; if (!aloft) this.chestView.update(dt); }
     const lootCam=this.engine.activeCamera;
+    lootCam.updateMatrixWorld();
     this.projScreen.multiplyMatrices(lootCam.projectionMatrix,lootCam.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projScreen);
     this.pickupView.animate(dt,this.frustum,avatar.position,!aloft);
