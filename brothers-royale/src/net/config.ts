@@ -1,3 +1,4 @@
+import {requestSignal} from './requestSignal';
 import { NET } from '@shared/protocol';
 import { sanitizeName, sanitizeRoomCode } from '@shared/session';
 
@@ -116,12 +117,12 @@ export function healthUrl(serverUrl: string): string | null {
 export async function wakeServer(serverUrl: string, timeoutMs = 75_000, signal?: AbortSignal): Promise<void> {
   const url = healthUrl(serverUrl);
   if (!url || typeof fetch !== 'function') return;
-  const signals = [AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])];
+  const request=requestSignal(timeoutMs,signal);
   try {
-    await fetch(url, { cache: 'no-store', signal: AbortSignal.any(signals) });
+    await fetch(url, { cache: 'no-store', signal: request.signal });
   } catch {
     /* dormido, caído o CORS: la unión dirá lo que pase */
-  }
+  } finally {request.dispose();}
 }
 
 /** Fase 17.1: último protocolo informado por el servidor (Ajustes → Información). */
@@ -142,16 +143,17 @@ export class ProtocolMismatchError extends Error {
 export async function serverProtocol(serverUrl: string, timeoutMs = 75_000, signal?: AbortSignal): Promise<number | null> {
   const url = healthUrl(serverUrl);
   if (!url || typeof fetch !== 'function') return null;
-  const signals = [AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])];
+  const request=requestSignal(timeoutMs,signal);
   try {
-    const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.any(signals) });
+    const r = await fetch(url, { cache: 'no-store', signal: request.signal });
+    if(!r.ok)return null;
     const j = (await r.json()) as { protocol?: unknown };
-    const v = typeof j?.protocol === 'number' && Number.isInteger(j.protocol) ? j.protocol : null;
+    const v = typeof j?.protocol === 'number' && Number.isSafeInteger(j.protocol)&&j.protocol>0 ? j.protocol : null;
     if (v !== null) { serverInfo.protocol = v; serverInfo.checkedAt = Date.now(); }
     return v;
   } catch {
     return null;
-  }
+  } finally {request.dispose();}
 }
 
 /** Avisa a la PWA de que el servidor usa otro protocolo (busca y aplica la actualización). */

@@ -55,6 +55,7 @@ export class AdaptiveResolution {
   private lastChange: 'up' | 'down' | null = null;
   private windowsSinceChange = 0;
   private fastestFrame = Infinity;
+  private stallStreak=0;
   lastFps = 0;
   /** Ventanas de medida completadas (para observar el rendimiento real). */
   windows = 0;
@@ -89,6 +90,7 @@ export class AdaptiveResolution {
   /** Olvida las medidas (pestaña oculta, contexto perdido, cambio de calidad). */
   reset(): void {
     this.fastestFrame = Infinity;
+    this.stallStreak=0;
     this.refreshHz = 60;
     this.lastChange = null;
     this.windowsSinceChange = 0;
@@ -100,10 +102,15 @@ export class AdaptiveResolution {
 
   /** Registra un frame. Devuelve el nuevo pixel ratio si cambió; null si se mantiene. */
   update(dt: number): number | null {
-    if (!(dt > 0) || dt > 0.25) return null; // pausa o tirón excepcional: no informa
+    if (!(dt > 0)||!Number.isFinite(dt))return null;
+    if(dt>.25){
+      this.stallStreak++;
+      if(this.stallStreak<2)return null; // no reaccionar a una pausa aislada
+      dt=Math.min(dt,1); // las caídas sostenidas también deben permitir recuperar resolución
+    }else this.stallStreak=0;
     this.samples.push(dt);
     this.elapsed += dt;
-    if (this.elapsed < this.window || this.samples.length < 8) return null;
+    if (this.elapsed < this.window || (this.samples.length < 8 && this.stallStreak < 3)) return null;
 
     const sorted = this.samples.slice().sort((a, b) => a - b);
     const p10 = sorted[Math.floor(sorted.length * 0.1)]!;

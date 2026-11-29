@@ -77,5 +77,5 @@ export class SupplyView {
     if (n) this.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  dispose(): void { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as MeshLambertMaterial).dispose(); }
+  dispose(): void { this.mesh.dispose();this.opening.length=0;this.landedPrev.clear();this.landedNow.clear();this.onOpened=null; this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as MeshLambertMaterial).dispose(); }
 }

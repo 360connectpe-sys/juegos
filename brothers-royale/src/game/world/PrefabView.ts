@@ -126,7 +126,6 @@ export class MergedInteriors {
     const arr = attr.array as Float32Array;
     if (visible) arr.set(r.original, r.start * 3);
     else arr.fill(0, r.start * 3, (r.start + r.count) * 3);
-    attr.clearUpdateRanges();
     attr.addUpdateRange(r.start * 3, r.count * 3);
     attr.needsUpdate = true;
   }
@@ -194,6 +193,7 @@ export class PrefabView {
   private readonly opacity = new Map<GroupKey, number>();
   private split = false;
   state: InsideState = 'outside';
+  private settled=true;
 
   constructor(
     readonly placed: PlacedPrefab,
@@ -253,7 +253,9 @@ export class PrefabView {
   update(px: number, py: number, pz: number, dt: number, cutaway = true): void {
     if (!this.hasInterior) return;
     // En 3ª/1ª persona no se recorta nada: la cámara está dentro con el jugador.
-    this.state = cutaway ? insideState(this.placed, px, py, pz) : 'outside';
+    const state=cutaway?insideState(this.placed,px,py,pz):'outside';
+    if(this.settled&&state===this.state)return;
+    this.state=state;this.settled=true;
     const targets = visibilityTargets(this.state);
     let allOpaque = true;
     // Sin `for…of` sobre el Map: evita crear una tupla por grupo y frame (basura en iOS).
@@ -267,6 +269,7 @@ export class PrefabView {
         if (Math.abs(next - target) < 0.01) next = target;
         this.opacity.set(key, next);
       }
+      if(next!==target)this.settled=false;
       if (next < 1) allOpaque = false;
       const mat = mesh.material as MeshLambertMaterial;
       const transparent = next < 1;
@@ -284,7 +287,7 @@ export class PrefabView {
       this.split = split;
       if (this.whole) this.whole.visible = !split;
       this.batch?.setVisible(!split);
-      if (!split) for (const m of this.meshes.values()) m.visible = false;
+      for(const [key,m] of this.meshes)m.visible=split&&(this.opacity.get(key)??1)>.01;
     }
   }
 

@@ -146,9 +146,6 @@ export class Game {
   private readonly camDir = new Vector3();
   private readonly zombieStepT = new Map<number, number>();
   private readonly magM = new Matrix4();
-  /** Fase 17: lista fija de mallas de objetos (antes Object.values por frame). */
-  private get pickupMeshes(): readonly { visible: boolean; count: number }[] { return (this.pickupMeshList ??= Object.values(this.pickupView.meshes)); }
-  private pickupMeshList: readonly { visible: boolean; count: number }[] | null = null;
   private readonly mRot = new Matrix4();
   readonly events = new EventBus<GameEvents>();
   readonly input: InputManager;
@@ -1006,8 +1003,10 @@ export class Game {
     if (!aloft || this.wasAloft !== aloft) for (const s of this.structures) s.update(p.x, p.y, p.z, dt, cutaway && !aloft);
     this.wasAloft = aloft;
     if (this.chestView) { this.chestView.body.visible = this.chestView.lid.visible = !aloft; if (!aloft) this.chestView.update(dt); }
-    for (const m of this.pickupMeshes) m.visible = !aloft && m.count > 0;
-    if (!aloft) this.pickupView.animate(dt);
+    const lootCam=this.engine.activeCamera;
+    this.projScreen.multiplyMatrices(lootCam.projectionMatrix,lootCam.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projScreen);
+    this.pickupView.animate(dt,this.frustum,avatar.position,!aloft);
     this.placeHeldItems(dt);
     this.fx.update(dt);
 
@@ -1393,7 +1392,7 @@ export class Game {
   diagSample(): void {
     if (!this.diagOn) return;
     const d = this.diagnostics();
-    this.diagLog.sample({ t: this.diagClock(), fps: d.fps, avg: Math.round(d.avgFps), low: Math.round(d.low1Fps), ms: d.frameMs, cpu: d.cpuMs, dc: d.drawCalls, tri: d.triangles, pr: d.pixelRatio,
+    this.diagLog.sample({ ...this.engine.resourceInfo(), audioSources:this.sound.activeSources,replayTicks:this.online()?.reconcileStats.replayTicks??0, t: this.diagClock(), fps: d.fps, avg: Math.round(d.avgFps), low: Math.round(d.low1Fps), ms: d.frameMs, cpu: d.cpuMs, dc: d.drawCalls, tri: d.triangles, pr: d.pixelRatio,
       q: `${d.selected}/${d.effective}`, pickups: d.pickups, colliders: d.colliders, fx: d.fx, voices: d.voices, animated: d.animated, zombies: d.zombies, supplies: d.supplies });
   }
   diagReport(header: Record<string, string | number>): string { return this.diagLog.report(header); }
@@ -1481,7 +1480,7 @@ export class Game {
   }
 
   get netStatus(): NetStatus {
-    return this.online()?.status ?? 'offline';
+    return this.connecting?'connecting':this.online()?.status??'offline';
   }
 
   /**

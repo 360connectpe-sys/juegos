@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PROTOCOL_VERSION } from '@shared/protocol';
+import {requestSignal} from '@/net/requestSignal';
 import { serverProtocol } from '@/net/config';
 
 declare const __BR_BUILD_ID__: string;
@@ -14,7 +15,7 @@ function ask<T>(worker: ServiceWorker, type: string): Promise<T> {
     const channel = new MessageChannel();
     const timer = window.setTimeout(() => { channel.port1.close(); reject(new Error('No se pudo comprobar la actualización. Inténtalo de nuevo.')); }, 5000);
     channel.port1.onmessage = event => { clearTimeout(timer); channel.port1.close(); resolve(event.data as T); };
-    worker.postMessage({ type }, [channel.port2]);
+    try{worker.postMessage({ type }, [channel.port2]);}catch(error){clearTimeout(timer);channel.port1.close();channel.port2.close();reject(error);}
   });
 }
 
@@ -35,6 +36,8 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
     if (!import.meta.env.PROD || !('serviceWorker' in navigator) || !window.isSecureContext) return;
     let disposed = false, hadController = !!navigator.serviceWorker.controller;
     let lastCheck = 0;
+    const unlisten:(()=>void)[]=[];
+    const listen=(target:EventTarget,type:string,listener:EventListener)=>{target.addEventListener(type,listener);unlisten.push(()=>target.removeEventListener(type,listener));};
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === 'PWA_STATE') event.ports[0]?.postMessage({ safe: !busy.current(), build: __BR_BUILD_ID__ });
     };
@@ -47,7 +50,7 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
       }
     };
     const check = () => {
-      if (document.hidden || Date.now() - lastCheck < 60000) return;
+      if (busy.current() || document.hidden || Date.now() - lastCheck < 60000) return;
       lastCheck = Date.now();
       void registration.current?.update().catch(() => undefined);
     };
@@ -61,17 +64,17 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
       registration.current = reg;
       if (reg.waiting) setWaiting(reg.waiting);
       reg.active?.postMessage({ type: 'PWA_CLEANUP' });
-      reg.addEventListener('updatefound', () => {
+      listen(reg,'updatefound', () => {
         const worker = reg.installing;
         if (!disposed) setStage('downloading');
-        worker?.addEventListener('statechange', () => {
+        if(worker)listen(worker,'statechange', () => {
           if (!disposed && worker.state === 'installed' && reg.waiting) { setWaiting(reg.waiting); setStage('ready'); }
           if (!disposed && worker.state === 'redundant') setStage('none');
         });
       });
       // Fase 17.1: comprobación inmediata (sin la espera de 60 s) cuando el servidor es más nuevo.
       forceCheck.current = () => {
-        if (disposed || reg.waiting || reg.installing) return;
+        if (disposed || busy.current() || reg.waiting || reg.installing) return;
         setStage('checking');
         lastCheck = Date.now();
         void reg.update().then(() => { if (!disposed && !reg.installing && !reg.waiting) setStage('none'); }, () => { if (!disposed) setStage('none'); });
@@ -80,6 +83,8 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
     }).catch(() => undefined); // La web sigue funcionando si iOS no permite caché persistente.
     return () => {
       disposed = true;
+      for(const remove of unlisten)remove();unlisten.length=0;
+      forceCheck.current=()=>{};
       navigator.serviceWorker.removeEventListener('message', onMessage);
       navigator.serviceWorker.removeEventListener('controllerchange', onController);
       window.removeEventListener('pageshow', check); window.removeEventListener('online', check);
@@ -133,8 +138,11 @@ export function PwaUpdate({ isBusy, server }: { isBusy: () => boolean; server: s
       if (release.protocol !== PROTOCOL_VERSION && server) {
         const health = new URL(server); health.protocol = health.protocol === 'wss:' ? 'https:' : 'http:';
         health.pathname = '/health'; health.search = ''; health.hash = '';
-        const response = await fetch(health, { cache: 'no-store', signal: AbortSignal.timeout(10000) }).catch(() => { throw new Error('No se pudo comprobar el servidor. Inténtalo de nuevo cuando haya conexión.'); });
-        if (!response.ok || (await response.json()).protocol !== release.protocol) throw new Error('La nueva versión aún no es compatible con el servidor. Puedes seguir con la actual.');
+        const request=requestSignal(10000);
+        try{
+          const response=await fetch(health,{cache:'no-store',signal:request.signal}).catch(()=>{throw new Error('No se pudo comprobar el servidor. Inténtalo de nuevo cuando haya conexión.');});
+          if(!response.ok||(await response.json()).protocol!==release.protocol)throw new Error('La nueva versión aún no es compatible con el servidor. Puedes seguir con la actual.');
+        }finally{request.dispose();}
       }
       if (busy.current()) { setApplying(false); return; }
       const result = await ask<{ applied: boolean }>(waiting, 'PWA_APPLY');

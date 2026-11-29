@@ -117,13 +117,12 @@ export class Engine {
     // Las sombras se re-dibujan a mano (cada N frames en móvil).
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.enabled = quality.shadows;
-    this.renderer.setPixelRatio(quality.pixelRatio);
     this.adaptive = new AdaptiveResolution({ min: quality.minPixelRatio, max: quality.pixelRatio });
     this.contextMonitor = new ContextLossMonitor(canvas, (s) => this.handleContext(s));
 
     this.iso = new IsometricCamera(1);
     this.activeCamera = this.iso.camera;
-    this.resize();
+    this.resize(quality.pixelRatio);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     document.addEventListener('visibilitychange', this.handleVisibility);
@@ -159,10 +158,10 @@ export class Engine {
         if (m) (Array.isArray(m) ? m : [m]).forEach((x) => (x.needsUpdate = true));
       });
     }
-    this.renderer.setPixelRatio(this.adaptive.setBounds(q.minPixelRatio, q.pixelRatio));
-    this.resize();
+    this.resize(this.adaptive.setBounds(q.minPixelRatio, q.pixelRatio));
   }
 
+  resourceInfo(){const info=this.renderer.info;return {gpuGeometries:info.memory?.geometries??0,gpuTextures:info.memory?.textures??0,gpuPrograms:info.programs?.length??0,bufferResizes:this.drawingBufferResizes};}
   frameInfo(): FrameInfo {
     const info = this.renderer.info.render;
     const st = frameStats(this.frameTimes, this.ftCount);
@@ -200,8 +199,7 @@ export class Engine {
       const windows = this.adaptive.windows;
       const newRatio = this.adaptive.update(dt);
       if (newRatio !== null) {
-        this.renderer.setPixelRatio(newRatio);
-        this.resize();
+        this.resize(newRatio);
         this.onDiag?.('resolution', `×${newRatio.toFixed(2)}`);
       }
       if (this.adaptive.windows !== windows) {
@@ -234,7 +232,7 @@ export class Engine {
     if (s === 'restored') {
       // Three.js ya re-creó su estado; re-aplicamos tamaño y sombras.
       this.renderer.shadowMap.needsUpdate = this.quality.shadows;
-      this.resize();
+      this.resize(undefined,true);
     }
     this.onContextChange?.(s);
   }
@@ -245,21 +243,21 @@ export class Engine {
    */
   readonly viewSize = { width: 1, height: 1 };
 
-  private resize(): void {
-    const w = this.canvas.clientWidth || window.innerWidth;
-    const h = this.canvas.clientHeight || window.innerHeight;
-    this.viewSize.width = w; this.viewSize.height = h;
-    this.renderer.setSize(w, h, false);
-    this.iso.resize(w / h);
-    this.onResize?.(w / h);
+  private bufferWidth=0;
+  private bufferHeight=0;
+  private bufferRatio=0;
+  drawingBufferResizes=0;
+  private resize(pixelRatio=this.renderer.getPixelRatio(),force=false): void {
+    const w=this.canvas.clientWidth||window.innerWidth,h=this.canvas.clientHeight||window.innerHeight;
+    if(!force&&w===this.bufferWidth&&h===this.bufferHeight&&pixelRatio===this.bufferRatio)return;
+    this.bufferWidth=w;this.bufferHeight=h;this.bufferRatio=pixelRatio;
+    this.viewSize.width=w;this.viewSize.height=h;
+    // setPixelRatio ya llamaba setSize: hacerlo otra vez reasignaba el canvas y su buffer GPU.
+    this.renderer.setDrawingBufferSize(w,h,pixelRatio);this.drawingBufferResizes++;
+    this.iso.resize(w/h);this.onResize?.(w/h);
   }
-
-  /** Aspecto actual del lienzo. */
-  get aspect(): number {
-    const w = this.canvas.clientWidth || window.innerWidth;
-    const h = this.canvas.clientHeight || window.innerHeight;
-    return w / h;
-  }
+  /** Aspecto ya medido por ResizeObserver, sin lecturas de layout en el render. */
+  get aspect():number{return this.viewSize.width/this.viewSize.height;}
 
   private handleVisibility = (): void => {
     if (document.hidden) {

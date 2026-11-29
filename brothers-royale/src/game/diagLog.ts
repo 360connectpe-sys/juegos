@@ -5,6 +5,7 @@
  */
 export interface DiagSample {
   t: number; fps: number; avg: number; low: number; ms: number; cpu: number; dc: number; tri: number; pr: number;
+  gpuGeometries?:number;gpuTextures?:number;gpuPrograms?:number;bufferResizes?:number;audioSources?:number;replayTicks?:number;
   q: string; pickups: number; colliders: number; fx: number; voices: number; animated: number; zombies: number; supplies: number;
 }
 export interface DiagEvent { t: number; kind: 'drop' | 'resolution' | 'chest' | 'supply' | 'quality'; detail: string }
@@ -47,8 +48,8 @@ export class DiagLog {
     lines.push(`caídas graves: ${this.counts.drops} · cambios de resolución: ${this.counts.resolution} · cofres abiertos: ${this.counts.chests} · suministros abiertos: ${this.counts.supplies}`);
     lines.push('', 'EVENTOS (t s, tipo, detalle)');
     for (const e of events) lines.push(`${e.t.toFixed(1)},${e.kind},${e.detail}`);
-    lines.push('', 'MUESTRAS', 't,fps,media,low1,ms,cpu,drawcalls,tri,pixelratio,calidad,objetos,colliders,efectos,voces,animados,zombis,suministros');
-    for (const s of samples) lines.push([s.t.toFixed(0), s.fps, s.avg, s.low, s.ms.toFixed(1), s.cpu.toFixed(1), s.dc, s.tri, s.pr.toFixed(2), s.q, s.pickups, s.colliders, s.fx, s.voices, s.animated, s.zombies, s.supplies].join(','));
+    lines.push('', 'MUESTRAS', 't,fps,media,low1,ms,cpu,drawcalls,tri,pixelratio,calidad,objetos,colliders,efectos,voces,animados,zombis,suministros,geometriasGPU,texturasGPU,programasGPU,redimensionadosGPU,fuentesAudio,replayTicks');
+    for (const s of samples) lines.push([s.t.toFixed(0), s.fps, s.avg, s.low, s.ms.toFixed(1), s.cpu.toFixed(1), s.dc, s.tri, s.pr.toFixed(2), s.q, s.pickups, s.colliders, s.fx, s.voices, s.animated, s.zombies, s.supplies,s.gpuGeometries??0,s.gpuTextures??0,s.gpuPrograms??0,s.bufferResizes??0,s.audioSources??0,s.replayTicks??0].join(','));
     return lines.join('\n');
   }
 

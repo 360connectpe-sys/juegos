@@ -1,7 +1,8 @@
-import { Color, Euler, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { DynamicDrawUsage, Sphere, type Frustum, Color, Euler, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
 import { BoxGeometry } from 'three';
 import { ITEMS, type ItemKind, type ItemStack } from '@shared/items';
 import type { Pickup } from '@shared/match/MatchState';
+import type { Vec3 } from '@shared/types';
 import type { ChestPlacement } from '@shared/world/layout';
 import { CHEST } from '@shared/world/structures';
 import { box, merge, paint, transform } from './geometry';
@@ -154,11 +155,20 @@ const categoryOf = (item: ItemStack): Category => {
  * color por instancia (rareza o tipo de munición). Giran y flotan un poco
  * para verse; se recolocan como mucho unas decenas por frame.
  */
+interface PickupEntry {cat:Category;p:Pickup;color:Color;dirty:boolean;distance:number}
+const CATEGORIES:readonly Category[]=['weapon','ammo','heal','attachment'];
 export class PickupView {
   static readonly CAPACITY = 256;
   readonly meshes: Record<Category, InstancedMesh>;
-  private readonly slots: Record<Category, number[]> = { weapon: [], ammo: [], heal: [], attachment: [] };
-  private readonly where = new Map<number, { cat: Category; index: number; p: Pickup }>();
+  private readonly where=new Map<number,PickupEntry>();
+  private readonly visible:Record<Category,PickupEntry[]>={weapon:[],ammo:[],heal:[],attachment:[]};
+  private readonly owners:Record<Category,number[]>={weapon:[],ammo:[],heal:[],attachment:[]};
+  private readonly sphere=new Sphere(new Vector3(),.7);
+  private loading=false;
+  private lastFrustum:Frustum|undefined;
+  private lastViewer:Vec3|undefined;
+  private enabled=true;
+  animated=0;
   private time = 0;
   private readonly m = new Matrix4();
   private readonly q = new Quaternion();
@@ -176,87 +186,62 @@ export class PickupView {
     ]);
     const make = (geo: typeof weapon, name: string) => {
       const mesh = new InstancedMesh(geo, material(), PickupView.CAPACITY);
+      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.count = 0;
       mesh.visible = false; // sin objetos no se dibuja (ni gasta draw call en la pasada de sombras)
       mesh.name = name;
       mesh.frustumCulled = false; // los objetos están repartidos; son 4 draw calls como mucho
       mesh.setColorAt(0, new Color(1, 1, 1));
+      mesh.instanceColor!.setUsage(DynamicDrawUsage);
       return mesh;
     };
     const attachment = merge([box(.28,.19,.4,'#454851',0,.04,0),box(.285,.15,.02,'#67bacb',0,.04,.21),box(.16,.06,.18,'#777b83',0,-.08,0)]);
     this.meshes = { attachment: make(attachment, 'pickups-scopes'), weapon: make(weapon, 'pickups-weapons'), ammo: make(ammo, 'pickups-ammo'), heal: make(heal, 'pickups-heal') };
   }
 
-  get size(): number {
-    return this.where.size;
+  get size():number{return this.where.size;}
+  reset(pickups:Iterable<Pickup>):void {
+    this.where.clear();this.loading=true;
+    for(const cat of CATEGORIES){this.owners[cat].length=0;this.meshes[cat].count=0;}
+    for(const p of pickups)this.add(p);
+    this.loading=false;this.animate(0,this.lastFrustum,this.lastViewer,this.enabled);
   }
-
-  reset(pickups: Iterable<Pickup>): void {
-    this.where.clear();
-    for (const c of Object.keys(this.slots) as Category[]) {
-      this.slots[c] = [];
-      this.meshes[c].count = 0;
-      this.meshes[c].visible = false;
+  add(p:Pickup):void {
+    if(this.where.has(p.id)){this.update(p);return;}
+    // No perder objetos lógicos al agotar el buffer GPU. Se seleccionan los visibles más cercanos.
+    this.where.set(p.id,{p,cat:categoryOf(p.item),color:pickupTint(p.item),dirty:true,distance:0});
+    if(!this.loading)this.animate(0,this.lastFrustum,this.lastViewer,this.enabled);
+  }
+  update(p:Pickup):void {
+    const w=this.where.get(p.id);if(!w){this.add(p);return;}
+    w.p=p;w.cat=categoryOf(p.item);w.color.copy(pickupTint(p.item));w.dirty=true;
+  }
+  remove(id:number):void {if(this.where.delete(id))this.animate(0,this.lastFrustum,this.lastViewer,this.enabled);}
+  private place(w:PickupEntry,index:number):void {
+    const id=w.p.id,spin=this.time*1.6+id;
+    this.q.setFromAxisAngle(this.up,spin);this.v.set(w.p.x,w.p.y+.35+Math.sin(this.time*2.4+id)*.06,w.p.z);
+    this.m.compose(this.v,this.q,this.one);this.meshes[w.cat].setMatrixAt(index,this.m);this.animated++;
+  }
+  /** Frustum y distancia comunes a las calidades; los objetos invisibles no animan ni suben matrices. */
+  animate(dt:number,frustum?:Frustum,viewer?:Vec3,enabled=true):void {
+    this.time+=dt;this.lastFrustum=frustum;this.lastViewer=viewer;this.enabled=enabled;this.animated=0;
+    for(const cat of CATEGORIES)this.visible[cat].length=0;
+    if(enabled)for(const w of this.where.values()){
+      const p=w.p;w.distance=viewer?(p.x-viewer.x)**2+(p.y-viewer.y)**2+(p.z-viewer.z)**2:0;
+      if(viewer&&w.distance>60*60)continue;
+      if(frustum){this.sphere.center.set(p.x,p.y+.4,p.z);if(!frustum.intersectsSphere(this.sphere))continue;}
+      this.visible[w.cat].push(w);
     }
-    for (const p of pickups) this.add(p);
-  }
-
-  add(p: Pickup): void {
-    if (this.where.has(p.id)) return this.update(p);
-    const cat = categoryOf(p.item);
-    const list = this.slots[cat];
-    if (list.length >= PickupView.CAPACITY) return; // nunca pasa en una partida normal
-    const index = list.length;
-    list.push(p.id);
-    this.where.set(p.id, { cat, index, p });
-    const mesh = this.meshes[cat];
-    mesh.count = list.length;
-    mesh.visible = true;
-    mesh.setColorAt(index, pickupTint(p.item));
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    this.place(p.id);
-  }
-
-  update(p: Pickup): void {
-    const w = this.where.get(p.id);
-    if (!w) return this.add(p);
-    w.p = p;
-  }
-
-  remove(id: number): void {
-    const w = this.where.get(id);
-    if (!w) return;
-    const list = this.slots[w.cat];
-    const mesh = this.meshes[w.cat];
-    const lastId = list[list.length - 1]!;
-    // Intercambio con el último: sin huecos ni recrear buffers.
-    if (lastId !== id) {
-      list[w.index] = lastId;
-      const last = this.where.get(lastId)!;
-      last.index = w.index;
-      mesh.setColorAt(w.index, pickupTint(last.p.item));
-      this.place(lastId);
+    for(const cat of CATEGORIES){
+      const list=this.visible[cat],mesh=this.meshes[cat],owners=this.owners[cat];
+      if(list.length>PickupView.CAPACITY)list.sort((a,b)=>a.distance-b.distance||a.p.id-b.p.id);
+      const count=Math.min(list.length,PickupView.CAPACITY);let colorChanged=false;
+      for(let i=0;i<count;i++){const w=list[i]!;this.place(w,i);
+        if(owners[i]!==w.p.id||w.dirty){mesh.setColorAt(i,w.color);mesh.instanceColor!.addUpdateRange(i*3,3);owners[i]=w.p.id;w.dirty=false;colorChanged=true;}
+      }
+      mesh.count=count;mesh.visible=count>0;
+      if(count){mesh.instanceMatrix.clearUpdateRanges();mesh.instanceMatrix.addUpdateRange(0,count*16);mesh.instanceMatrix.needsUpdate=true;}
+      if(colorChanged&&mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
     }
-    list.pop();
-    mesh.count = list.length;
-    mesh.visible = list.length > 0;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    this.where.delete(id);
-  }
-
-  private place(id: number): void {
-    const w = this.where.get(id)!;
-    const spin = this.time * 1.6 + id;
-    this.q.setFromAxisAngle(this.up, spin);
-    this.v.set(w.p.x, w.p.y + 0.35 + Math.sin(this.time * 2.4 + id) * 0.06, w.p.z);
-    this.m.compose(this.v, this.q, this.one);
-    this.meshes[w.cat].setMatrixAt(w.index, this.m);
-    this.meshes[w.cat].instanceMatrix.needsUpdate = true;
-  }
-
-  /** Giro y flotación de los objetos visibles (cada frame). */
-  animate(dt: number): void {
-    this.time += dt;
-    for (const id of this.where.keys()) this.place(id);
   }
 }

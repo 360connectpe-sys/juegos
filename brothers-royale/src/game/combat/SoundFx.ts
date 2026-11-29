@@ -72,6 +72,11 @@ export class SoundFx {
   private readonly unlock = () => this.ensure(true);
   private readonly onVisible = () => { if (typeof document === 'undefined' || document.visibilityState === 'visible') this.ensure(false); };
   private mediaUnlocked = false;
+  private resumePending:Promise<void>|null=null;
+  private primed=false;
+  private silentBuffer:AudioBuffer|null=null;
+  private silentSource:AudioScheduledSourceNode|null=null;
+  private readonly sources=new Set<AudioScheduledSourceNode>();
   /** Último estado del contexto (diagnóstico de audio en Ajustes/depuración). */
   lastState: string = 'none';
 
@@ -102,8 +107,8 @@ export class SoundFx {
     if (this.ctx) {
       // 'interrupted' es propio de iOS (llamada, Siri, otra app con audio).
       const st = this.ctx.state as string;
-      if (st === 'suspended' || st === 'interrupted') void this.ctx.resume().catch(() => undefined);
-      if (gesture) this.primeSilence();
+      if(st==='suspended'||st==='interrupted')this.resume();
+      if(gesture&&!this.primed)this.primeSilence();
       return this.ctx;
     }
     if (!gesture) return null; // crear el contexto fuera de un gesto lo deja suspendido en iOS
@@ -115,9 +120,9 @@ export class SoundFx {
     } catch {
       return null;
     }
-    this.ctx.onstatechange = () => { this.lastState = this.ctx?.state ?? 'closed'; };
+    this.ctx.onstatechange = () => { this.lastState=this.ctx?.state??'closed';if(this.lastState!=='running')this.primed=false; };
     this.lastState = this.ctx.state;
-    if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => undefined);
+    if(this.ctx.state!=='running')this.resume();
     this.master = this.ctx.createGain();
     this.master.gain.value = this._volume;
     this.master.connect(this.ctx.destination);
@@ -134,14 +139,24 @@ export class SoundFx {
     return this.ctx;
   }
 
+  private resume():void {
+    if(!this.ctx||this.resumePending)return;
+    const ctx=this.ctx;
+    try{const pending=ctx.resume().catch(()=>{}).finally(()=>{if(this.resumePending===pending)this.resumePending=null;});this.resumePending=ctx.state==='running'?null:pending;}catch{/* Safari puede rechazar hasta el próximo gesto. */}
+  }
+  private track<T extends AudioScheduledSourceNode>(src:T):T {
+    this.sources.add(src);
+    src.onended=()=>{src.disconnect();src.onended=null;this.sources.delete(src);if(src===this.silentSource)this.silentSource=null;};return src;
+  }
   /** Reproduce 1 muestra en silencio dentro del gesto: desbloqueo clásico de iOS. */
   private primeSilence(): void {
     const ctx = this.ctx;
     if (!ctx) return;
     try {
-      const b = ctx.createBuffer(1, 1, ctx.sampleRate);
-      const src = ctx.createBufferSource();
-      src.buffer = b; src.connect(ctx.destination); src.onended=()=>src.disconnect?.(); src.start(0);
+      if(this.primed||this.silentSource)return;
+      this.silentBuffer??=ctx.createBuffer(1,1,ctx.sampleRate);
+      const src=this.track(ctx.createBufferSource());
+      this.silentSource=src;src.buffer=this.silentBuffer;src.connect(ctx.destination);src.start(0);this.primed=true;
     } catch { /* sin audio */ }
   }
 
@@ -180,6 +195,7 @@ export class SoundFx {
   /** Diagnóstico: sonidos reproducidos y nodos creados desde el inicio. */
   played = 0;
   nodesCreated = 0;
+  get activeSources():number{return this.sources.size;}
   get activeVoices(): number { const now = this.ctx?.currentTime ?? 0; let n = 0; for (const c of this.channels) if (c.end > now) n++; return n; }
 
   private channel(now: number): Channel | null {
@@ -226,17 +242,16 @@ export class SoundFx {
     if (ch.panner) ch.panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), now);
     this.played++;
     if (p.noise > 0) {
-      const src = ctx.createBufferSource();
+      const src = this.track(ctx.createBufferSource());
       this.nodesCreated++;
       src.buffer = this.noise;
       ch.filter.frequency.setValueAtTime(p.filter, now);
       ch.noiseGain.gain.setValueAtTime(p.noise, now);
       src.connect(ch.filter);
-      src.onended = () => { src.disconnect(); src.onended = null; };
       src.start(now, Math.random() * 0.2, p.decay + 0.02);
     } else ch.noiseGain.gain.setValueAtTime(0, now);
     if (p.tone > 0) {
-      const osc = ctx.createOscillator();
+      const osc = this.track(ctx.createOscillator());
       this.nodesCreated++;
       osc.type = name === 'heal' || name === 'kill' || name === 'hit' || name === 'pickup' || name === 'headshot' ? 'sine' : 'triangle';
       osc.frequency.setValueAtTime(p.freq, now);
@@ -244,13 +259,14 @@ export class SoundFx {
       else osc.frequency.exponentialRampToValueAtTime(Math.max(30, p.freq * 0.5), now + p.decay);
       ch.toneGain.gain.setValueAtTime(p.tone, now);
       osc.connect(ch.toneGain);
-      osc.onended = () => { osc.disconnect(); osc.onended = null; };
       osc.start(now);
       osc.stop(now + p.decay + 0.02);
     } else ch.toneGain.gain.setValueAtTime(0, now);
   }
 
   dispose(): void {
+    for(const src of this.sources){src.onended=null;try{src.stop();}catch{}src.disconnect?.();}this.sources.clear();
+    this.silentBuffer=null;this.silentSource=null;this.primed=false;this.resumePending=null;
     for (const c of this.channels) for (const n of [c.out, c.panner, c.filter, c.noiseGain, c.toneGain]) n?.disconnect?.();
     this.channels = [];
     this.master?.disconnect?.();this.master=null;this.noise=null;
@@ -258,6 +274,7 @@ export class SoundFx {
     this.target?.removeEventListener('focus', this.onVisible);
     this.target?.removeEventListener('pageshow', this.onVisible);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisible);
+    if(this.ctx)this.ctx.onstatechange=null;
     void this.ctx?.close().catch(() => undefined);
     this.ctx = null;
   }
