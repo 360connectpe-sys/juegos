@@ -15,7 +15,7 @@ import {
   type PublicMatchEvent,
   type WelcomeMessage,
 } from '@shared/protocol';
-import { sanitizeName, sanitizeRoomCode, uniqueName, validateJoinOptions } from '@shared/session';
+import { isRoomCode, sanitizeName, sanitizeRoomCode, uniqueName, validateJoinOptions } from '@shared/session';
 import { benchPrefix } from './bench';
 import { ServerWorld } from './ServerWorld';
 import { roomBudget } from './capacity';
@@ -79,6 +79,8 @@ export class BrothersRoom extends Room {
   private async setup(options: CreateOptions): Promise<void> {
     this.code = sanitizeRoomCode(options.code);
     if(options.visibility!==undefined&&!['private','public'].includes(options.visibility)||options.visibility==='private'&&!this.code||options.visibility==='public'&&!!this.code)throw new ServerError(4105,'Visibilidad o código inválido');
+    // Fase 17.1: una sala privada lleva un código de exactamente 6 dígitos.
+    if(this.code&&!isRoomCode(this.code))throw new ServerError(4105,'El código debe tener 6 dígitos');
     if(this.code){
       if(privateCodes.has(this.code))throw new ServerError(4105,'Ese código ya existe');
       privateCodes.set(this.code,this.roomId);
