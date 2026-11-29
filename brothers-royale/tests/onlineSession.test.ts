@@ -55,8 +55,8 @@ async function play(clients: { session: OnlineSession }[], ticks: number, inputF
 
 describe('OnlineSession: dos clientes simultáneos contra el servidor', () => {
   it('se ven, se mueven, el servidor confirma la predicción y gestiona la salida', async () => {
-    const a = await makeClient('Ana', 'E2E1');
-    const b = await makeClient('Beto', 'E2E1');
+    const a = await makeClient('Ana', '100766');
+    const b = await makeClient('Beto', '100766');
     expect(a.session.info.roomId).toBe(b.session.info.roomId);
     (matchMaker.getLocalRoomById(a.session.info.roomId) as BrothersRoom).world.round.start();await wait(80);
     await play([a, b], 15, () => ({ x: 0, y: 0 }), 1);
@@ -92,7 +92,7 @@ describe('OnlineSession: dos clientes simultáneos contra el servidor', () => {
   }, 30000);
 
   it('reconecta una caída temprana conservando identidad y vuelve a confirmar entradas', async () => {
-    const c = await makeClient('Reconectar', 'RECON');
+    const c = await makeClient('Reconectar', '100803');
     try {
       const id = c.session.localPlayerId;
       const sdk = (c.session as unknown as { room: Room }).room;
@@ -115,7 +115,7 @@ describe('OnlineSession: dos clientes simultáneos contra el servidor', () => {
   }, 15000);
 
   it('descarta correcciones antiguas y limpia el estado anterior al recibir otra bienvenida', async () => {
-    const c = await makeClient('Corrección', 'CORRECT');
+    const c = await makeClient('Corrección', '100840');
     try {
       const sdk = (c.session as unknown as { room: Room }).room;
       const room = matchMaker.getLocalRoomById(sdk.roomId) as BrothersRoom;
@@ -150,14 +150,14 @@ describe('OnlineSession: dos clientes simultáneos contra el servidor', () => {
   it('cancelar durante la conexión evita crear un personaje en física liberada', async () => {
     const physics = new PhysicsWorld(await loadRapier());
     const abort = new AbortController();
-    const connecting = OnlineSession.connect({ url: URL, name: 'Cancelar', code: 'CANCEL', physics, seed: layout.seed, signal: abort.signal });
+    const connecting = OnlineSession.connect({ url: URL, name: 'Cancelar', code: '100692', physics, seed: layout.seed, signal: abort.signal });
     abort.abort();
     physics.dispose();
     await expect(connecting).rejects.toThrow();
   });
 
   it.each(['join', 'welcome'] as const)('el cliente rechaza más de ocho jugadores mediante %s', async (message) => {
-    const c = await makeClient('Capacidad', 'CAP' + message);
+    const c = await makeClient('Capacidad', '100877' + message);
     try {
       const sdk = (c.session as unknown as { room: Room }).room;
       const room = matchMaker.getLocalRoomById(sdk.roomId) as BrothersRoom;
@@ -192,9 +192,9 @@ describe('OnlineSession: dos clientes simultáneos contra el servidor', () => {
   it('rechaza un servidor con otro mapa y avisa si el servidor cae', async () => {
     const R = await loadRapier();
     const physics = new PhysicsWorld(R);
-    await expect(OnlineSession.connect({ url: URL, name: 'X', physics, seed: 999, code: 'MAPA' })).rejects.toThrow(/otro mapa/);
+    await expect(OnlineSession.connect({ url: URL, name: 'X', physics, seed: 999, code: '100729' })).rejects.toThrow(/otro mapa/);
     await expect(OnlineSession.connect({ url: 'ws://127.0.0.1:1', name: 'X', physics, seed: layout.seed, timeoutMs: 1500 })).rejects.toThrow();
-    const c = await makeClient('Caída', 'CAIDA');
+    const c = await makeClient('Caída', '100914');
     await server.gracefullyShutdown(false);
     for (let i = 0; i < 100 && c.session.status !== 'disconnected'; i++) await wait(30);
     expect(c.session.status).toBe('disconnected');

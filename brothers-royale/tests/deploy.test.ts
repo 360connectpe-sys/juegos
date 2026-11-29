@@ -105,13 +105,13 @@ describe('servidor desplegable: /health, orígenes y límite de salas', () => {
   });
 
   it('con MAX_ROOMS=1 la segunda sala se rechaza (servidor lleno) y la plaza se libera al vaciarse', async () => {
-    const a = await new Client(`ws://127.0.0.1:${PORT}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'A', code: 'UNO' });
+    const a = await new Client(`ws://127.0.0.1:${PORT}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'A', code: '100618' });
     expect(roomBudget.active).toBe(1);
-    await expect(new Client(`ws://127.0.0.1:${PORT}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'B', code: 'DOS' })).rejects.toThrow(/lleno/);
+    await expect(new Client(`ws://127.0.0.1:${PORT}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'B', code: '100655' })).rejects.toThrow(/lleno/);
     await a.leave(true);
     for (let i = 0; i < 100 && roomBudget.active > 0; i++) await new Promise((r) => setTimeout(r, 20));
     expect(roomBudget.active).toBe(0);
-    const c = await new Client(`ws://127.0.0.1:${PORT}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'C', code: 'DOS' });
+    const c = await new Client(`ws://127.0.0.1:${PORT}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'C', code: '100655' });
     await c.leave(true);
   });
 });

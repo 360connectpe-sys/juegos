@@ -29,13 +29,13 @@ async function setup(sdk:Room){
 it('ocho clientes pasan por lobby, cambio de anfitrión, reconexión, final y revancha',async()=>{
  const cs:Awaited<ReturnType<typeof setup>>[]=[];
  try{
-  cs.push(await setup(await client().create(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'LOBBY9',visibility:'private',name:'Ana',skin:4})));
-  for(let i=1;i<8;i++)cs.push(await setup(await client().join(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'LOBBY9',name:'Ana',skin:i+4})));
+  cs.push(await setup(await client().create(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'100951',visibility:'private',name:'Ana',skin:4})));
+  for(let i=1;i<8;i++)cs.push(await setup(await client().join(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'100951',name:'Ana',skin:i+4})));
   const room=matchMaker.getLocalRoomById(cs[0]!.sdk.roomId) as BrothersRoom,w=room.world,host=cs[0]!.sdk.sessionId;
   await until(()=>cs.every(c=>c.lobby?.players.length===8));
   expect(cs.every(c=>c.lobby?.host===host)).toBe(true);expect(new Set(cs[0]!.lobby!.players.map(p=>p.name)).size).toBe(8);
   expect(w.players.get(cs[7]!.sdk.sessionId)!.color).toBe(11);
-  await expect(client().joinById(room.roomId,{protocol:PROTOCOL_VERSION,code:'LOBBY9',name:'Noveno',skin:0})).rejects.toThrow(/locked|full/);
+  await expect(client().joinById(room.roomId,{protocol:PROTOCOL_VERSION,code:'100951',name:'Noveno',skin:0})).rejects.toThrow(/locked|full/);
   const initial={...w.players.get(host)!.body.state.position};
   cs[0]!.sdk.send('input',{...emptyInput(1),moveX:1,buttons:Buttons.FIRE|Buttons.INTERACT});
   cs[0]!.sdk.send('build',{kind:'wall',x:0,y:0,z:12,rotation:0});
@@ -80,10 +80,10 @@ it('ocho clientes pasan por lobby, cambio de anfitrión, reconexión, final y re
 it('privadas exigen código incluso por roomId; la búsqueda pública no entra en una privada',async()=>{
  const cs:Awaited<ReturnType<typeof setup>>[]=[];
  try{
-  cs.push(await setup(await client().create(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'PRIV9',visibility:'private',name:'P',skin:0})));
-  await expect(client().joinById(cs[0]!.sdk.roomId,{protocol:PROTOCOL_VERSION,code:'OTRO',name:'Intruso'})).rejects.toThrow(/Código/);
-  await expect(client().create(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'PRIV9',visibility:'private',name:'Duplicada'})).rejects.toThrow(/existe/);
-  await expect(client().join(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'NOEXISTE',name:'X'})).rejects.toThrow();
+  cs.push(await setup(await client().create(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'100988',visibility:'private',name:'P',skin:0})));
+  await expect(client().joinById(cs[0]!.sdk.roomId,{protocol:PROTOCOL_VERSION,code:'101025',name:'Intruso'})).rejects.toThrow(/Código/);
+  await expect(client().create(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'100988',visibility:'private',name:'Duplicada'})).rejects.toThrow(/existe/);
+  await expect(client().join(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'101062',name:'X'})).rejects.toThrow();
   cs.push(await setup(await client().joinOrCreate(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'',name:'Pública',skin:11})));
   expect(cs[0]!.sdk.roomId).not.toBe(cs[1]!.sdk.roomId);expect(cs[1]!.lobby?.code).toBe('');
   await expect(client().joinById(cs[1]!.sdk.roomId,{protocol:PROTOCOL_VERSION,code:'',name:'Skin inválida',skin:12})).rejects.toThrow();
@@ -92,7 +92,7 @@ it('privadas exigen código incluso por roomId; la búsqueda pública no entra e
 it('la caída de un participante cancela la cuenta atrás sin consumir una ronda',async()=>{
  const cs:Awaited<ReturnType<typeof setup>>[]=[];
  try{
-  for(let i=0;i<2;i++)cs.push(await setup(await client().joinOrCreate(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'CANCEL9',name:'P'+i,skin:i})));
+  for(let i=0;i<2;i++)cs.push(await setup(await client().joinOrCreate(ROOM_NAME,{protocol:PROTOCOL_VERSION,code:'101099',name:'P'+i,skin:i})));
   const room=matchMaker.getLocalRoomById(cs[0]!.sdk.roomId) as BrothersRoom;
   cs[1]!.sdk.send('lobbyReady',{ready:true});await until(()=>room.lobby.canStart);cs[0]!.sdk.send('start',{});await until(()=>room.world.round.phase==='countdown');
   cs[1]!.sdk.reconnection.enabled=false;(room.clients.find(c=>c.sessionId===cs[1]!.sdk.sessionId) as WebSocketClient).ref.terminate();

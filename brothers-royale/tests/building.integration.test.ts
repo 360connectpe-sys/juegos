@@ -22,7 +22,7 @@ it('ocho jugadores recolectan, construyen, disparan y destruyen, y reconectan co
   const placements: number[] = [];
   try {
     for (let i = 0; i < 8; i++) {
-      const sdk = await new Client(`ws://127.0.0.1:${port}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'Constructor'+i, code: 'BUILD8' });
+      const sdk = await new Client(`ws://127.0.0.1:${port}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'Constructor'+i, code: '101136' });
       const record = { sdk, snapshot: null as BuildingSnapshot | null };
       sdk.onMessage('building', (s: BuildingSnapshot) => { record.snapshot = s; });
       sdk.onMessage('welcome', (m: { building: BuildingSnapshot }) => { record.snapshot = m.building; });

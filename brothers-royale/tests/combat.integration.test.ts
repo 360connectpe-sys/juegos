@@ -103,7 +103,7 @@ function aimAt(c: TestClient, targetId: string, input: PlayerInput): void {
 describe('combate en línea con 8 jugadores y latencia simulada', () => {
   it('8 clientes se disparan en anillo: daño autoritativo coherente en todos los clientes', async () => {
     const clients: TestClient[] = [];
-    for (let i = 0; i < 8; i++) clients.push(await makeClient(`P${i}`, 'PVP8'));
+    for (let i = 0; i < 8; i++) clients.push(await makeClient(`P${i}`, '808808'));
     clients.forEach((c, i) => addLatency(c.session, 60 + (i % 4) * 25, 25, i + 1));
     const room = roomOf(clients[0]!);
     room.world.round.start();await wait(80);
@@ -172,8 +172,8 @@ describe('combate en línea con 8 jugadores y latencia simulada', () => {
   }, 30000);
 
   it('compensación de latencia: con 150 ms se acierta a un objetivo en movimiento', async () => {
-    const shooter = await makeClient('Tirador', 'LAG');
-    const target = await makeClient('Blanco', 'LAG');
+    const shooter = await makeClient('Tirador', '101173');
+    const target = await makeClient('Blanco', '101173');
     addLatency(shooter.session, 150, 20, 7);
     const room = roomOf(shooter);
     room.world.round.start();await wait(80);

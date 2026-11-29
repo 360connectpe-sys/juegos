@@ -41,7 +41,7 @@ async function makeClient(name: string): Promise<TestClient> {
   const physics = new PhysicsWorld(await loadRapier());
   physics.addTerrain(layout.terrain);
   worldColliders(layout).forEach((c) => physics.addStatic(c));
-  const session = await OnlineSession.connect({ url: URL, name, code: 'COFRE6', physics, seed: layout.seed, chests: layout.chests });
+  const session = await OnlineSession.connect({ url: URL, name, code: '100396', physics, seed: layout.seed, chests: layout.chests });
   const c: TestClient = { session, physics, events: [], seq: 0 };
   session.onMatchEvent = (e) => c.events.push(e);
   return c;

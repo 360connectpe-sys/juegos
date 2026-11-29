@@ -2,7 +2,9 @@ import { isSkin } from './lobby/profile';
 import { PROTOCOL_VERSION, type JoinOptions } from './protocol';
 
 export const NAME_MAX = 16;
-export const CODE_MAX = 8;
+/** Fase 17.1: códigos de sala de 6 dígitos (antes 8 caracteres alfanuméricos). */
+export const CODE_MAX = 6;
+export const CODE_LENGTH = 6;
 
 /** Limpia el nombre visible: sin caracteres de control, espacios colapsados, longitud acotada. */
 export function sanitizeName(raw: unknown): string {
@@ -15,11 +17,14 @@ export function sanitizeName(raw: unknown): string {
     .slice(0, NAME_MAX);
 }
 
-/** Código de sala: letras y números, en mayúsculas. Vacío = sala pública. */
+/** Código de sala: solo dígitos (se conservan los ceros iniciales), máx. 6. Vacío = sala pública. */
 export function sanitizeRoomCode(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_MAX);
+  return raw.replace(/\D/g, '').slice(0, CODE_MAX);
 }
+
+/** ¿Código completo de sala privada? (exactamente 6 dígitos). */
+export const isRoomCode = (code: string): boolean => new RegExp(`^\\d{${CODE_LENGTH}}$`).test(code);
 
 export type JoinValidation = { ok: true; options: Required<JoinOptions> } | { ok: false; reason: 'protocol' | 'options' };
 

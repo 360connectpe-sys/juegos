@@ -14,7 +14,9 @@ export function saveProfile(p:Profile):void{
   const clean=parseProfile(p);saveName(clean.name);
   try{localStorage.setItem(PROFILE_KEY,JSON.stringify(clean));}catch{/* Preferencias utilizables aunque el almacenamiento esté bloqueado. */}
 }
+/** Fase 17.1: 6 dígitos aleatorios seguros (crypto, sin sesgo de módulo), con ceros iniciales. */
 export function newRoomCode():string{
-  const bytes=crypto.getRandomValues(new Uint8Array(8));const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return [...bytes].map(n=>alphabet[n%alphabet.length]).join('');
+  let out='';
+  while(out.length<6){const b=crypto.getRandomValues(new Uint8Array(12));for(const n of b)if(n<250&&out.length<6)out+=String(n%10);}
+  return out;
 }

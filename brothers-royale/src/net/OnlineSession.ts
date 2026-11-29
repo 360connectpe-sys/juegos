@@ -58,6 +58,8 @@ export interface OnlineOptions {
   skin?:number;
   mode?:'create'|'join'|'quick';
   visibility?:'private'|'public';
+  /** Interno: código ya elegido para este intento (reintento si estaba ocupado). */
+  retryCode?: string;
   building?: BuildingWorld;
   url: string;
   name: string;
@@ -167,7 +169,14 @@ export class OnlineSession implements GameSession {
     }
     const timeout = opts.timeoutMs ?? 8000;
     const client = new Client(opts.url);
-    const code=opts.mode==='create'?(opts.visibility==='private'?newRoomCode():''):sanitizeRoomCode(opts.code);
+    // Fase 17.1: código de 6 dígitos; si por azar ya existe en otra sala activa, se genera otro (máx. 4).
+    if (opts.mode === 'create' && opts.visibility === 'private' && !opts.retryCode) {
+      for (let attempt = 0; ; attempt++) {
+        try { return await OnlineSession.connect({ ...opts, retryCode: newRoomCode() }); }
+        catch (e) { if (attempt >= 3 || !(e instanceof Error) || !/código ya existe/.test(e.message)) throw e; }
+      }
+    }
+    const code=opts.mode==='create'?(opts.visibility==='private'?(opts.retryCode ?? newRoomCode()):''):sanitizeRoomCode(opts.code);
     const join: JoinOptions & {mode?:string;visibility?:string} = { protocol: PROTOCOL_VERSION, name: opts.name, code, skin:opts.skin??0,mode:opts.mode,visibility:opts.visibility };
     let expired = false;
     const joining = opts.mode==='create'?client.create(ROOM_NAME,join):opts.mode==='join'?client.join(ROOM_NAME,join):client.joinOrCreate(ROOM_NAME, join);

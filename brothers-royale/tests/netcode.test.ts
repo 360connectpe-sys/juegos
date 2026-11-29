@@ -59,8 +59,9 @@ describe('identificación y opciones de unión', () => {
   it('limpia nombres y códigos', () => {
     expect(sanitizeName('  Ana\u0000‮  María   la  grande y más  ')).toBe('Ana María la gra');
     expect(sanitizeName(42)).toBe('');
-    expect(sanitizeRoomCode(' ab-c 12x!')).toBe('ABC12X');
-    expect(sanitizeRoomCode('123456789')).toBe('12345678');
+    expect(sanitizeRoomCode(' ab-c 12x!')).toBe('12'); // fase 17.1: solo dígitos
+    expect(sanitizeRoomCode(' 00-12 34')).toBe('001234'); // conserva ceros iniciales
+    expect(sanitizeRoomCode('123456789')).toBe('123456');
   });
   it('valida protocolo y aplica valores por defecto', () => {
     expect(validateJoinOptions(null)).toEqual({ ok: false, reason: 'options' });
@@ -144,8 +145,8 @@ describe('configuración del cliente en línea', () => {
     expect(checkServerUrl('no es url', 'http:')).toMatch(/no es válida/);
   });
   it('lee ?online, ?server, ?name y ?code', () => {
-    const o = readOnlineParams('?online&server=ws://h:1&name=%20Bea%20&code=ab1', { protocol: 'http:', hostname: 'z' });
-    expect(o).toEqual({ server: 'ws://h:1', name: 'Bea', code: 'AB1', auto: true });
+    const o = readOnlineParams('?online&server=ws://h:1&name=%20Bea%20&code=010-203', { protocol: 'http:', hostname: 'z' });
+    expect(o).toEqual({ server: 'ws://h:1', name: 'Bea', code: '010203', auto: true });
     expect(readOnlineParams('', { protocol: 'http:', hostname: 'z' }, undefined, 'Guardado').name).toBe('Guardado');
   });
 });

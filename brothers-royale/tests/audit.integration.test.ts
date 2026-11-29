@@ -36,7 +36,7 @@ describe('auditoría de carga y límites', () => {
   it('sostiene 8 clientes a 30 Hz y mide coste, cadencia y tráfico real', async () => {
     const clients: Awaited<ReturnType<typeof connect>>[] = [];
     try {
-      for (let i = 0; i < NET.maxPlayersPerRoom; i++) clients.push(await connect('AUDIT8'));
+      for (let i = 0; i < NET.maxPlayersPerRoom; i++) clients.push(await connect('100174'));
       expect(new Set(clients.map((c) => c.room.roomId)).size).toBe(1);
       const room = matchMaker.getLocalRoomById(clients[0]!.room.roomId) as BrothersRoom;
       room.world.round.start();
@@ -118,7 +118,7 @@ describe('auditoría de carga y límites', () => {
     const clients: Awaited<ReturnType<typeof connect>>[] = [];
     let replacement: Room | undefined;
     try {
-      for (let i = 0; i < 8; i++) clients.push(await connect('FULL8'));
+      for (let i = 0; i < 8; i++) clients.push(await connect('100211'));
       const id = clients[0]!.room.roomId;
       const ninth = new Client(`ws://127.0.0.1:${port}`);
       await expect(ninth.joinById(id, { protocol: PROTOCOL_VERSION, name: 'Noveno' })).rejects.toThrow(/locked/);
@@ -145,7 +145,7 @@ describe('auditoría de carga y límites', () => {
   });
 
   it('ready es idempotente y también cuenta para expulsar saturación', async () => {
-    const c = await connect('FLOOD');
+    const c = await connect('100248');
     try {
       for (let window = 0; window < 3 && !c.closed(); window++) {
         for (let i = 0; i < 100; i++) c.room.send('ready');
@@ -157,7 +157,7 @@ describe('auditoría de carga y límites', () => {
   }, 10000);
 
   it('los tipos desconocidos tampoco evitan la validación del servidor', async () => {
-    const c = await connect('UNKNOWN');
+    const c = await connect('100285');
     try {
       for (let i = 0; i < 40; i++) c.room.send('inventado', {});
       for (let i = 0; i < 100 && !c.closed(); i++) await wait(10);
@@ -166,7 +166,7 @@ describe('auditoría de carga y límites', () => {
   });
 
   it('las entradas antes de ready no se simulan', async () => {
-    const sdk = await new Client(`ws://127.0.0.1:${port}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'Antes', code: 'BEFORE' });
+    const sdk = await new Client(`ws://127.0.0.1:${port}`).joinOrCreate(ROOM_NAME, { protocol: PROTOCOL_VERSION, name: 'Antes', code: '100137' });
     for (const type of ['snapshot', 'welcome', 'correction', 'join', 'leave']) sdk.onMessage(type, () => undefined);
     try {
       const room = matchMaker.getLocalRoomById(sdk.roomId) as BrothersRoom;
@@ -178,8 +178,8 @@ describe('auditoría de carga y límites', () => {
   });
 
   it('retira el personaje cuando expira la ventana de reconexión de 15 s', async () => {
-    const observer = await connect('EXPIRE');
-    const dropped = await connect('EXPIRE');
+    const observer = await connect('100322');
+    const dropped = await connect('100322');
     const room = matchMaker.getLocalRoomById(observer.room.roomId) as BrothersRoom;
     const player = room.clients.find((client) => client.sessionId === dropped.room.sessionId) as WebSocketClient;
     try {
@@ -202,7 +202,7 @@ describe('auditoría de carga y límites', () => {
   }, 25000);
 
   it('cierra consumidores con más de 256 KiB pendientes', async () => {
-    const c = await connect('SLOW');
+    const c = await connect('100359');
     const room = matchMaker.getLocalRoomById(c.room.roomId) as BrothersRoom;
     const socket = (room.clients[0] as WebSocketClient).ref;
     Object.defineProperty(socket, 'bufferedAmount', { configurable: true, get: () => 300 * 1024 });

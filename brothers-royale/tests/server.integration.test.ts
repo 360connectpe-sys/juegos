@@ -115,8 +115,8 @@ describe('servidor autoritativo (Colyseus) con dos clientes', () => {
 
   it('salas por código, versión de protocolo y expulsión por entradas inválidas', async () => {
     const pub = await connect('Pública');
-    const priv = await connect('Privada', 'abc-123');
-    expect(priv.welcome!.code).toBe('ABC123');
+    const priv = await connect('Privada', '001-234');
+    expect(priv.welcome!.code).toBe('001234'); // fase 17.1: 6 dígitos con ceros
     expect(priv.room.roomId).not.toBe(pub.room.roomId);
 
     const bad = new Client(`ws://127.0.0.1:${PORT}`);

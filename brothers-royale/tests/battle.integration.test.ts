@@ -34,7 +34,7 @@ async function connect(code: string, index: number) {
 it('ocho clientes conservan vidas al reconectar; una sesión nueva observa; todos reciben el reinicio',async()=>{
   const clients: Awaited<ReturnType<typeof connect>>[]=[];
   try{
-    for(let i=0;i<8;i++)clients.push(await connect('CICLO8',i));
+    for(let i=0;i<8;i++)clients.push(await connect('100433',i));
     const room=matchMaker.getLocalRoomById(clients[0]!.sdk.roomId) as BrothersRoom;
     const w=room.world;expect(w.round.start()).toBe(true);await wait(100);
     const c=clients[0]!,id=c.sdk.sessionId,p=w.players.get(id)!;
@@ -53,7 +53,7 @@ it('ocho clientes conservan vidas al reconectar; una sesión nueva observa; todo
     await wait(100);expect(c.vitals?.lives).toBe(0);expect(w.combat.isDead(id)).toBe(true);
     await c.sdk.leave(true);
     for(let i=0;i<100 && w.players.has(id);i++)await wait(10);
-    const fresh=await connect('CICLO8',9);clients.push(fresh);
+    const fresh=await connect('100433',9);clients.push(fresh);
     expect(fresh.vitals?.lives).toBe(0);expect(fresh.vitals?.dead).toBe(true);
     fresh.sdk.send('input',{...emptyInput(1),buttons:Buttons.FIRE|Buttons.INTERACT,moveX:1,lives:3,hp:100});await wait(100);
     expect(w.combat.lives(fresh.sdk.sessionId)).toBe(0);
@@ -71,7 +71,7 @@ it('ocho clientes conservan vidas al reconectar; una sesión nueva observa; todo
 it('simula quince minutos con ocho clientes reales, cierre total y reinicio',async()=>{
   const clients: Awaited<ReturnType<typeof connect>>[]=[];
   try {
-    for(let i=0;i<8;i++)clients.push(await connect('FAST8',i));
+    for(let i=0;i<8;i++)clients.push(await connect('100470',i));
     const room=matchMaker.getLocalRoomById(clients[0]!.sdk.roomId) as BrothersRoom,w=room.world;
     w.zombies.enabled=false; // mide el límite de 15 min, no la supervivencia frente a zombis
     w.round.start();await wait(80);
@@ -103,7 +103,7 @@ it('estabilidad de fase 8 con ocho clientes, tormenta y métricas de memoria',as
   const seconds=Number(process.env.BR_PHASE8_SOAK_SECONDS??5);
   if(!Number.isSafeInteger(seconds)||seconds<5||seconds>1800)throw new Error('BR_PHASE8_SOAK_SECONDS: entero 5..1800');
   try{
-    for(let i=0;i<8;i++)clients.push(await connect('SOAK8',i));
+    for(let i=0;i<8;i++)clients.push(await connect('100507',i));
     expect(new Set(clients.map(c=>c.sdk.roomId)).size).toBe(1);
     const room=matchMaker.getLocalRoomById(clients[0]!.sdk.roomId) as BrothersRoom,w=room.world;
     w.round.start();

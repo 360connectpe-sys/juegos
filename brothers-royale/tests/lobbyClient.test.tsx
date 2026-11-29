@@ -26,10 +26,10 @@ describe('pantallas y persistencia',()=>{
   const f=fixture();render(<Frontend {...f.props}/>);fireEvent.click(screen.getByRole('button',{name:/Crear sala/}));
   fireEvent.click(screen.getByRole('button',{name:'Crear y entrar'}));expect(f.onConnect).toHaveBeenCalledWith(expect.objectContaining({mode:'create',visibility:'private',skin:0}));
   fireEvent.click(screen.getByRole('button',{name:'Cancelar'}));fireEvent.click(screen.getByRole('button',{name:'Entrar a sala'}));
-  fireEvent.change(screen.getByLabelText('Código de sala'),{target:{value:'ABC123'}});fireEvent.click(screen.getByRole('button',{name:'Entrar'}));expect(f.onConnect).toHaveBeenLastCalledWith(expect.objectContaining({mode:'join',code:'ABC123'}));
+  fireEvent.change(screen.getByLabelText('Código de sala'),{target:{value:'012 345'}});fireEvent.click(screen.getByRole('button',{name:'Entrar'}));expect(f.onConnect).toHaveBeenLastCalledWith(expect.objectContaining({mode:'join',code:'012345'}));
  });
  it('el anfitrión inicia y el participante confirma Listo, con contador visible',()=>{
-  const lobby:LobbySnapshot={revision:1,host:'a',code:'ABC123',phase:'waiting',players:[{id:'a',name:'Ana',skin:0,connected:true,loaded:true,ready:false},{id:'b',name:'Beto',skin:1,connected:true,loaded:true,ready:true}],canStart:true};
+  const lobby:LobbySnapshot={revision:1,host:'a',code:'100581',phase:'waiting',players:[{id:'a',name:'Ana',skin:0,connected:true,loaded:true,ready:false},{id:'b',name:'Beto',skin:1,connected:true,loaded:true,ready:true}],canStart:true};
   const f=fixture(lobby);const view=render(<Frontend {...f.props}/>);fireEvent.click(screen.getByRole('button',{name:'Iniciar partida'}));expect(f.game.startRound).toHaveBeenCalled();
   view.rerender(<Frontend {...f.props} localId="b"/>);fireEvent.click(screen.getByRole('button',{name:'Cancelar listo'}));expect(f.game.lobbyReady).toHaveBeenCalledWith(false);
   view.rerender(<Frontend {...f.props} busy/>);expect(screen.getByRole('button',{name:'Iniciar partida'}).hasAttribute('disabled')).toBe(true);

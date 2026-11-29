@@ -21,9 +21,9 @@ describe('OnlinePanel', () => {
     const { onConnect } = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Jugar en línea' }));
     fireEvent.change(screen.getByLabelText('Tu nombre'), { target: { value: '  Ana  ' } });
-    fireEvent.change(screen.getByLabelText('Código de sala (vacío para la pública)'), { target: { value: 'ab-1' } });
+    fireEvent.change(screen.getByLabelText('Código de sala (vacío para la pública)'), { target: { value: '04-21 99' } });
     fireEvent.click(screen.getByRole('button', { name: 'Conectar' }));
-    expect(onConnect).toHaveBeenCalledWith({ url: 'ws://localhost:2567', name: 'Ana', code: 'AB1' });
+    expect(onConnect).toHaveBeenCalledWith({ url: 'ws://localhost:2567', name: 'Ana', code: '042199' });
   });
   it('explica una dirección de servidor no válida sin intentar conectar', () => {
     const { onConnect } = setup();
@@ -35,8 +35,8 @@ describe('OnlinePanel', () => {
   });
   it('muestra el estado en línea, permite salir y avisa al volver a offline', () => {
     const { events, onDisconnect } = setup();
-    act(() => events.emit('net', { status: 'connected', code: 'AB1', players: 2, rtt: 40 }));
-    expect(screen.getByRole('status').textContent).toBe('En línea, sala AB1, 2/8 jugadores, 40 msSalir');
+    act(() => events.emit('net', { status: 'connected', code: '100100', players: 2, rtt: 40 }));
+    expect(screen.getByRole('status').textContent).toBe('En línea, sala 100100, 2/8 jugadores, 40 msSalir');
     fireEvent.click(screen.getByRole('button', { name: 'Salir' }));
     expect(onDisconnect).toHaveBeenCalled();
     act(() => events.emit('net', { status: 'offline', reason: 'El servidor se apagó' }));
