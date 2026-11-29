@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/game/Game';
-import { QUALITY_LABEL, type QualityTier } from '@/engine/quality';
+import { QUALITY_LABEL, QUALITY_TIERS, type QualityTier } from '@/engine/quality';
 
 interface Props {
   events: EventBus<GameEvents>;
@@ -9,7 +9,7 @@ interface Props {
   onChange(tier: QualityTier): void;
 }
 
-const TIERS: QualityTier[] = ['low', 'normal'];
+const TIERS=QUALITY_TIERS;
 
 /**
  * Selector de calidad (Baja / Normal). Se aplica al momento, sin recargar, y

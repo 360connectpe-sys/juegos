@@ -18,7 +18,8 @@ import { Engine } from '@/engine/Engine';
 import { FixedStepLoop } from '@/engine/FixedStepLoop';
 import { Lighting } from '@/engine/Lighting';
 import type { ContextStatus } from '@/engine/ContextLossMonitor';
-import { buildQuality, saveQuality, type QualitySettings, type QualityTier } from '@/engine/quality';
+import type {ResolutionMode} from '@/engine/resolution';
+import { buildQuality, saveQuality, lowerTier, upperTier, minimalGraphics, type QualitySettings, type QualityTier } from '@/engine/quality';
 import type { GameSession } from '@/net/GameSession';
 import { OfflineSession } from '@/net/OfflineSession';
 // Solo tipos: el SDK de Colyseus se descarga cuando el jugador pide jugar en línea.
@@ -250,15 +251,17 @@ export class Game {
     private quality: QualitySettings,
     initialDevice: InputDevice = 'keyboard',
     private readonly isTouch = initialDevice === 'touch',
+    recommendGraphics=false,
   ) {
-    this.engine = new Engine(canvas, quality);
+    this.engine = new Engine(canvas,quality,recommendGraphics);
+    this.quality=quality=this.engine.quality??quality;
     // Fase 15: si Normal no rinde ni con la resolución mínima, pasa a Baja (solo si el
     // jugador no eligió calidad a mano; podrá volver a Normal en Ajustes).
     // Fase 15.2: la bajada automática es solo la calidad EFECTIVA de esta sesión; la elegida (la
     // guardada) no cambia, y se recupera sola cuando el rendimiento vuelve a ser holgado.
     this.selectedTier = quality.tier;
-    this.engine.onSlowDevice = () => { if (this.quality.tier === 'normal') this.applyQuality('low', true); };
-    this.engine.onRecovered = () => { if (this.engine.autoReduced) this.applyQuality(this.selectedTier, false); };
+    this.engine.onSlowDevice = () => { const next=lowerTier(this.quality.tier);if(next!==this.quality.tier)this.applyQuality(next,true); };
+    this.engine.onRecovered = () => { if (this.engine.autoReduced) {const next=upperTier(this.quality.tier);this.applyQuality(next,next!==this.selectedTier);} };
     this.engine.onContextChange = (s) => this.events.emit('graphics', s);
     this.blobs.visible = quality.blobShadows;
     this.engine.scene.add(this.blobs.mesh);
@@ -303,7 +306,7 @@ export class Game {
       this.attachSession(this.session);
       const profile=loadProfile();this.session.setProfile?.(profile);this.localColor=profile.skin;
       this.avatar = new PlayerAvatar(profile.skin, this.quality.shadows);
-      this.engine.scene.add(this.avatar.root);
+      this.engine.scene.add(this.avatar.root);this.engine.refreshMaterials?.();
       const first = this.session.localPlayer();
       if (first) this.avatar.pushState(first, true);
       this.avatar.render(1, 0);
@@ -397,6 +400,8 @@ export class Game {
     scene.add(this.chestView.body, this.chestView.lid);
     for (const m of Object.values(this.pickupView.meshes)) scene.add(m);
     this.shadowCasters.push(...trees.children);
+    this.engine.refreshMaterials?.();
+    this.applyVisualBudget();
     this.precompileShaders();
   }
 
@@ -865,7 +870,7 @@ export class Game {
   private render(alpha: number, dt: number): void {
     const avatar = this.avatar;
     if (!avatar) return;
-    avatar.render(alpha, dt);
+    avatar.render(alpha,dt,true,this.cameras?.mode==='first');
     if (this.buildingWorld) this.buildingView?.update(this.buildingWorld.state.snapshot(), dt);
     this.buildingView?.preview(this.buildOpen ? this.buildCandidate : null, this.buildValid);
     const cameras = this.cameras;
@@ -887,7 +892,7 @@ export class Game {
       const far = (r.position.x - me0.x) ** 2 + (r.position.z - me0.z) ** 2 > 45 * 45;
       const animate = !far && this.frustum.intersectsSphere(this.cullSphere);
       if (animate) animated++;
-      r.render(alpha, dt, animate);
+      r.render(alpha,dt,animate,false,minimalGraphics(this.quality.tier)&&r.position.distanceToSquared(me0)>15*15?.1:0);
       // Fase 17: pasos, aterrizajes y recargas de los demás (posicionales; los lejanos no suenan).
       if (r.consumeStep()) this.playAt('step', r.position);
       if (r.consumeLanding() > 0) this.playAt('land', r.position);
@@ -1373,7 +1378,7 @@ export class Game {
   /** Fase 15.2: datos del panel de diagnóstico (los que el motor ya mide). */
   diagnostics() {
     const f = this.engine.frameInfo();
-    return { fps: f.fps, avgFps: f.avgFps, low1Fps: f.low1Fps, cpuMs: f.cpuMs, frameMs: f.frameMs, worstMs: f.worstMs, drawCalls: f.drawCalls, triangles: f.triangles, pixelRatio: f.pixelRatio, ...this.qualityState,
+    return { ...f, fps: f.fps, avgFps: f.avgFps, low1Fps: f.low1Fps, cpuMs: f.cpuMs, frameMs: f.frameMs, worstMs: f.worstMs, drawCalls: f.drawCalls, triangles: f.triangles, pixelRatio: f.pixelRatio, ...this.qualityState,
       animated: this.animatedCount, remotes: this.remotes.size, zombies: this.zombieView?.mesh.count ?? 0,
       // Fase 17.1: objetos, colliders, efectos, voces de audio y suministros activos.
       pickups: this.session?.match.pickups.size ?? 0, colliders: this.physics?.world.colliders.len() ?? 0, fx: this.fx.active,
@@ -1387,18 +1392,21 @@ export class Game {
   private diagClock(): number { return ((typeof performance !== 'undefined' ? performance.now() : 0) - this.diagT0) / 1000; }
   setDiagnostics(on: boolean): void {
     this.diagOn = on;
+    this.engine.setDiagnostics(on);
     this.engine.onDiag = on ? (kind, detail) => this.diagLog.event(kind, detail, this.diagClock()) : null;
   }
   /** Una muestra (1 Hz desde el panel). */
   diagSample(): void {
     if (!this.diagOn) return;
     const d = this.diagnostics();
-    this.diagLog.sample({ ...this.engine.resourceInfo(), audioSources:this.sound.activeSources,replayTicks:this.online()?.reconcileStats.replayTicks??0, t: this.diagClock(), fps: d.fps, avg: Math.round(d.avgFps), low: Math.round(d.low1Fps), ms: d.frameMs, cpu: d.cpuMs, dc: d.drawCalls, tri: d.triangles, pr: d.pixelRatio,
+    this.diagLog.sample({renderWidth:d.renderWidth,renderHeight:d.renderHeight,renderPixels:d.renderPixels,resolutionScale:d.resolutionScale,gpuMs:d.gpuMs,resolutionMode:d.resolutionMode, ...this.engine.resourceInfo(), audioSources:this.sound.activeSources,replayTicks:this.online()?.reconcileStats.replayTicks??0, t: this.diagClock(), fps: d.fps, avg: Math.round(d.avgFps), low: Math.round(d.low1Fps), ms: d.frameMs, cpu: d.cpuMs, dc: d.drawCalls, tri: d.triangles, pr: d.pixelRatio,
       q: `${d.selected}/${d.effective}`, pickups: d.pickups, colliders: d.colliders, fx: d.fx, voices: d.voices, animated: d.animated, zombies: d.zombies, supplies: d.supplies });
   }
-  diagReport(header: Record<string, string | number>): string { return this.diagLog.report(header); }
+  diagReport(header: Record<string, string | number>): string {const d=this.diagnostics();return this.diagLog.report({...header,renderizador:d.renderer,resolucion3D:`${d.renderWidth}x${d.renderHeight}`,viewport:`${d.screenWidth}x${d.screenHeight}`,pixeles:d.renderPixels,escalaNativa:d.resolutionScale,resolucion:d.resolutionMode,GPUms:d.gpuMs??'n/d'}); }
   /** Calidad elegida por el jugador (Ajustes) y efectiva (puede ser una bajada automática). */
   private selectedTier: QualityTier = 'normal';
+  get resolutionMode():ResolutionMode{return this.engine.resolutionMode;}
+  setResolution(mode:ResolutionMode):void{this.engine.setResolution(mode);}
   get qualityState(): { selected: QualityTier; effective: QualityTier; automatic: boolean } {
     return { selected: this.selectedTier, effective: this.quality.tier, automatic: this.engine.autoReduced };
   }
@@ -1415,6 +1423,7 @@ export class Game {
     const q = buildQuality(tier, window.devicePixelRatio || 1, this.isTouch);
     this.quality = q;
     this.engine.setQuality(q);
+    this.applyVisualBudget();
     this.buildingView?.setShadows(q.shadows);
     this.lighting?.setShadows(q);
     for (const o of this.shadowCasters) o.castShadow = q.shadows;
@@ -1424,6 +1433,7 @@ export class Game {
     if (!automatic) this.events.emit('quality', tier);
   }
 
+  private applyVisualBudget():void{const simple=minimalGraphics(this.quality.tier);this.stormView?.setSimple(simple);this.fx.decorative=!simple;}
   private syncRemotes(session: GameSession): void {
     const seen = this.seenRemotes;
     seen.clear();
@@ -1440,6 +1450,7 @@ export class Game {
         this.remotes.set(st.id, av);
         this.remoteColors.set(st.id,color);
         av.pushState(st, true);
+        this.engine.refreshMaterials?.();
       } else {
         av.pushState(st);
       }
@@ -1471,7 +1482,7 @@ export class Game {
     this.avatar?.dispose();
     this.localColor=color;
     this.avatar = new PlayerAvatar(color, this.quality.shadows);
-    this.engine.scene.add(this.avatar.root);
+    this.engine.scene.add(this.avatar.root);this.engine.refreshMaterials?.();
     this.avatar.pushState(local, true);
     this.avatar.render(1, 0);
   }

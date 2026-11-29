@@ -337,7 +337,8 @@ export class PlayerAvatar {
    * Interpola entre los dos últimos ticks y anima.
    * @param animate false si está fuera de cámara: solo se mueve, no se calcula la pose.
    */
-  render(alpha: number, dt: number, animate = true): void {
+  private poseElapsed=0;
+  render(alpha: number, dt: number, animate = true, viewmodelOnly=false, poseInterval=0): void {
     this.root.position.lerpVectors(this.prev, this.curr, alpha);
     if (this.smooth.x !== 0 || this.smooth.y !== 0 || this.smooth.z !== 0) {
       this.root.position.add(this.smooth);
@@ -348,10 +349,15 @@ export class PlayerAvatar {
     this.root.rotation.y = this.prevYaw + wrapAngle(this.currYaw - this.prevYaw) * alpha;
     this.time += dt;
     if (!animate) {
+      this.poseElapsed=0;
       this.landTimer = 0;
       return;
     }
 
+    if(viewmodelOnly){this.combatPose(dt);return;}
+    this.poseElapsed+=dt;
+    if(poseInterval>0&&this.poseElapsed<poseInterval)return;
+    dt=this.poseElapsed;this.poseElapsed=0;
     // Mezcla suave hacia la pose de la locomoción actual.
     const target = POSES[this.locomotion];
     const p = this.pose;

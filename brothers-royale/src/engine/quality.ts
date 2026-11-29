@@ -1,15 +1,19 @@
 /**
- * Calidad gráfica: solo DOS niveles, Baja y Normal. Pura y testeable.
+ * Calidad gráfica: cuatro niveles, sin cambios de física ni oclusores. Pura y testeable.
  *
- * REGLA: la calidad solo cambia cómo se dibuja (resolución, sombras). El mundo,
+ * REGLA: la calidad solo cambia cómo se dibuja (resolución y shaders). El mundo,
  * la física, las colisiones, los oclusores (árboles, techos) y la cámara son
- * idénticos en ambas: ninguna calidad da ventaja competitiva.
+ * idénticos en todas: ninguna calidad da ventaja competitiva.
  */
-export type QualityTier = 'low' | 'normal';
+export type QualityTier = 'extreme' | 'ultra' | 'low' | 'normal';
+export const QUALITY_TIERS:readonly QualityTier[]=['extreme','ultra','low','normal'];
+export const minimalGraphics=(t:QualityTier)=>t==='extreme'||t==='ultra';
+export const lowerTier=(t:QualityTier):QualityTier=>QUALITY_TIERS[Math.max(0,QUALITY_TIERS.indexOf(t)-1)]!;
+export const upperTier=(t:QualityTier):QualityTier=>QUALITY_TIERS[Math.min(3,QUALITY_TIERS.indexOf(t)+1)]!;
 /** Nombres de fases anteriores; se aceptan como alias de 'normal'. */
 export type LegacyQualityTier = 'medium' | 'high';
 
-export const QUALITY_LABEL: Record<QualityTier, string> = { low: 'Baja', normal: 'Normal' };
+export const QUALITY_LABEL: Record<QualityTier, string> = {extreme:'Extremo',ultra:'Ultra bajo',low:'Baja',normal:'Normal'};
 
 export interface DeviceInfo {
   devicePixelRatio: number;
@@ -38,10 +42,10 @@ export interface QualitySettings {
 }
 
 export function normalizeTier(t: QualityTier | LegacyQualityTier): QualityTier {
-  return t === 'low' ? 'low' : 'normal';
+  return QUALITY_TIERS.includes(t as QualityTier)?t as QualityTier:'normal';
 }
 
-/** Gama baja: pocos núcleos o poca memoria (cuando el navegador lo expone). */
+/** Recomendación inicial conservadora; se completa con el renderizador y medidas reales en Engine. */
 export function pickTier(d: DeviceInfo): QualityTier {
   const mem = d.deviceMemory ?? 4;
   return d.hardwareConcurrency <= 4 || mem <= 2 ? 'low' : 'normal';
@@ -50,9 +54,9 @@ export function pickTier(d: DeviceInfo): QualityTier {
 export function buildQuality(tier: QualityTier | LegacyQualityTier, devicePixelRatio: number, isTouch = true): QualitySettings {
   const t = normalizeTier(tier);
   const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1;
-  if (t === 'low') {
+  if (t !== 'normal') {
     return {
-      tier: 'low',
+      tier: t,
       pixelRatio: Math.min(dpr, 1),
       // Fase 15.2: suelo 0,8 (antes 0,6): con menos la imagen se pixelaba demasiado.
       minPixelRatio: Math.min(0.8, Math.min(dpr, 1)),
@@ -95,9 +99,11 @@ export function readDeviceInfo(): DeviceInfo {
   return info;
 }
 
-/** ?q=low|baja|normal (medium y high siguen valiendo como "normal"). */
+/** ?q=extreme|ultra|low|baja|normal (medium y high siguen valiendo como "normal"). */
 export function readQualityOverride(search: string): QualityTier | null {
   const q = new URLSearchParams(search).get('q')?.toLowerCase();
+  if(q==='extreme'||q==='extremo')return 'extreme';
+  if(q==='ultra')return 'ultra';
   if (q === 'low' || q === 'baja') return 'low';
   if (q === 'normal' || q === 'medium' || q === 'high') return 'normal';
   return null;
@@ -108,7 +114,7 @@ const QUALITY_KEY = 'br.quality';
 export function loadSavedQuality(): QualityTier | null {
   try {
     const v = localStorage.getItem(QUALITY_KEY);
-    return v === 'low' || v === 'normal' ? v : null;
+    return QUALITY_TIERS.includes(v as QualityTier)?v as QualityTier:null;
   } catch {
     return null;
   }
@@ -140,14 +146,9 @@ export class PerformanceGovernor {
   feed(tier: QualityTier, p90Ms: number, targetFps: number, pixelRatio: number, minPixelRatio: number, maxPixelRatio = Infinity, reduced = false): 'down' | 'up' | null {
     if (!(p90Ms > 0)) return null;
     const budget = 1000 / targetFps;
-    if (tier === 'normal') {
-      this.good = 0;
-      const slow = pixelRatio <= minPixelRatio + 1e-6 && p90Ms > budget * 1.45;
-      this.bad = slow ? this.bad + 1 : 0;
-      if (this.bad >= this.downNeeded) { this.bad = 0; return 'down'; }
-      return null;
-    }
-    this.bad = 0;
+    const slow=tier!=='extreme'&&pixelRatio<=minPixelRatio+1e-6&&p90Ms>budget*1.45;
+    this.bad=slow?this.bad+1:0;
+    if(this.bad>=this.downNeeded){this.bad=0;this.good=0;return 'down';}
     if (!reduced) return null;
     const easy = pixelRatio >= maxPixelRatio - 1e-6 && p90Ms <= budget * 1.05;
     this.good = easy ? this.good + 1 : 0;

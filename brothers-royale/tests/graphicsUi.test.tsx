@@ -11,12 +11,12 @@ import { loadSavedQuality, saveQuality } from '@/engine/quality';
 afterEach(cleanup);
 
 describe('selector de calidad', () => {
-  it('muestra solo Baja y Normal, cambia al pulsar y sigue los cambios del juego', () => {
+  it('muestra los cuatro niveles, cambia al pulsar y sigue los cambios del juego', () => {
     const events = new EventBus<GameEvents>();
     const onChange = vi.fn();
     render(<QualityToggle events={events} initial="normal" onChange={onChange} />);
     const opts = screen.getAllByRole('radio');
-    expect(opts.map((o) => o.textContent)).toEqual(['Baja', 'Normal']);
+    expect(opts.map((o) => o.textContent)).toEqual(['Extremo','Ultra bajo','Baja','Normal']);
     expect(screen.getByRole('radio', { name: 'Normal' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(screen.getByRole('radio', { name: 'Baja' }));
     expect(onChange).toHaveBeenCalledWith('low');

@@ -1769,3 +1769,13 @@ kbd {
 .settings__sec[aria-label="Restablecer"] { align-self: start; }
 .settings__sec[aria-label="Restablecer"] button { min-height: 40px; height: auto; }
 .diag .diag__copy { pointer-events: auto; margin-top: 3px; padding: 3px 8px; border-radius: 6px; border: 1px solid #d8f5d055; background: #1f3a2a; color: #d8f5d0; font: 700 10px ui-monospace, monospace; justify-self: start; }
+
+/* Fase 17.3: cuatro opciones sin desbordar la zona segura. */
+.quality { flex-wrap: wrap; }
+.settings__row select { max-width: 100%; }
+
+/* Las acciones de ronda no deben interceptar Ajustes (práctica/avión). */
+.battle-status.battle-status--actions { top: max(108px,calc(env(safe-area-inset-top) + 108px)); }
+.settings__sec { min-width: 0; }
+.settings__row { flex-wrap: wrap; }
+.settings__row select { min-width: 0; }

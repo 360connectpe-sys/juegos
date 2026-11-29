@@ -88,10 +88,11 @@ export class CombatFx {
    * Fase 17: impacto diferenciado por material: destello pequeño + 2-3 partículas que saltan y
    * caen (sin físicas: solo una parábola). Reutiliza el mismo grupo de chispas.
    */
+  decorative=true;
   materialImpact(at: Vec3, material: ImpactMaterial): void {
     const color = MATERIAL_COLOR[material];
     this.spark(at, material === 'metal' ? IMPACT_COLOR.flash : color, material === 'metal' ? 0.1 : 0.08, SPARK_LIFE);
-    for (let i = 0; i < BURST[material]; i++) {
+    for (let i = 0; i < (this.decorative?BURST[material]:0); i++) {
       const a = this.rand() * Math.PI * 2, up = 1.2 + this.rand() * 1.6, sp = 0.8 + this.rand() * 1.2;
       const p = this.spark(at, color, material === 'dirt' ? 0.06 : 0.045, 0.3 + this.rand() * 0.15);
       p.v.set(Math.cos(a) * sp, material === 'dirt' ? up * 1.2 : up, Math.sin(a) * sp);

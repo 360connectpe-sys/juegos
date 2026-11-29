@@ -27,7 +27,7 @@ export function DeathScreen({ game }: { game: Game }) {
   const winners = result?.winners.map(id => result.scores.find(p => p.id === id)?.name ?? id).join(', ');
   return <>
     {ui?.outside && <div className="storm-tint" aria-hidden="true" />}
-    <div className="battle-status" aria-live="polite">
+    <div className={`battle-status${(round?.phase==='waiting'&&ui?.offline)||ui?.air===1?' battle-status--actions':''}`} aria-live="polite">
       {round?.phase === 'waiting' && (ui?.offline ? <button onClick={() => game.startRound()}>Iniciar partida offline</button> : <span>Esperando jugadores · mínimo 2</span>)}
       {round?.phase === 'countdown' && <span>Partida en {Math.ceil(round.countdown)} s</span>}
       {round?.phase === 'running' && <>

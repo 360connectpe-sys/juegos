@@ -5,16 +5,17 @@ interface Props {
   label: string;
   error: string | null;
   hidden: boolean;
+  onRetry?:()=>void;
 }
 
-export function LoadingScreen({ progress, label, error, hidden }: Props) {
+export function LoadingScreen({ progress, label, error, hidden, onRetry }: Props) {
   return (
     <div className={`loading${hidden ? ' loading--hidden' : ''}`} aria-hidden={hidden}>
       <Logo />
       {error ? (
-        <p className="loading__error" role="alert">
+        <div><p className="loading__error" role="alert">
           No se pudo iniciar el juego: {error}. Recarga la página para intentarlo de nuevo.
-        </p>
+        </p>{onRetry&&<button type="button" className="net__btn" onClick={onRetry}>Reintentar gráficos</button>}</div>
       ) : (
         <div className="loading__progress">
           <div

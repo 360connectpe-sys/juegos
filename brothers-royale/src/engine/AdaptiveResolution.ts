@@ -16,6 +16,7 @@ export interface AdaptiveOptions {
   max: number;
   /** Fuerza el objetivo (FPS). Si no se da, se detecta la frecuencia de la pantalla. */
   targetFps?: number;
+  initial?: number;
   /** Segundos por ventana de medida. */
   window?: number;
   /** Paso base (pixel ratio). */
@@ -63,7 +64,7 @@ export class AdaptiveResolution {
   refreshHz = 60;
 
   constructor(private opts: AdaptiveOptions) {
-    this.current = opts.max;
+    this.current = Math.max(opts.min,Math.min(opts.max,opts.initial??opts.max));
     this.step = opts.step ?? 0.08;
     this.window = opts.window ?? 1.5;
   }
@@ -77,9 +78,9 @@ export class AdaptiveResolution {
   }
 
   /** Cambia los límites (p. ej. al cambiar de calidad). Devuelve el nuevo ratio. */
-  setBounds(min: number, max: number): number {
+  setBounds(min: number, max: number, initial=max): number {
     this.opts = { ...this.opts, min, max };
-    this.current = max;
+    this.current = Math.max(min,Math.min(max,initial));
     this.ceiling = null;
     this.probeWait = 2;
     this.lastChange = null;
@@ -124,6 +125,8 @@ export class AdaptiveResolution {
     this.elapsed = 0;
 
     const targetSec = 1 / this.targetFps;
+    const smallBudget=this.opts.max<.8;
+    const step=smallBudget?Math.min(this.step,Math.max(.005,(this.opts.max-this.opts.min)/6)):this.step;
     let next = this.current;
     this.windowsSinceChange++;
     if (p90 > targetSec * 1.12) {
@@ -139,7 +142,7 @@ export class AdaptiveResolution {
         this.badStreak++;
         // Fase 15: pasos más suaves (máx. ×2) para evitar cambios bruscos de nitidez.
         const k = Math.min(1 + (this.badStreak - 1) * 0.5, 2);
-        next = this.current - this.step * k;
+        next = this.current - step * k;
       }
     } else {
       this.badStreak = 0;
@@ -149,7 +152,7 @@ export class AdaptiveResolution {
         this.ceiling = null;
         this.probeWait = 2;
       }
-      const up = this.current + this.step / 2;
+      const up = this.current + step / 2;
       const need = this.ceiling !== null && up >= this.ceiling - 1e-6 ? this.probeWait : 2;
       if (this.goodWindows >= need && this.current < this.opts.max) {
         this.probeFrom = this.current;
@@ -157,7 +160,7 @@ export class AdaptiveResolution {
         this.goodWindows = 0;
       }
     }
-    next = Math.max(this.opts.min, Math.min(this.opts.max, quantize(next)));
+    next = Math.max(this.opts.min, Math.min(this.opts.max, quantize(next,smallBudget?Math.min(.05,step/2):.05)));
     if (Math.abs(next - this.current) < 1e-6) return null;
     this.lastChange = next > this.current ? 'up' : 'down';
     this.windowsSinceChange = 0;

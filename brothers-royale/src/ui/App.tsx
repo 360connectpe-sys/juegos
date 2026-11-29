@@ -16,6 +16,7 @@ import { loadHudLayout, resetHudLayout, saveHudLayout, type HudLayout } from './
 import { INFO_WIDGETS, Minimap, renderInfoWidget } from './hud/widgets';
 import { DeathScreen } from './components/DeathScreen';
 import { loadSettings, loadVolume, resetSettings, saveSettings, saveVolume, type GameSettings } from '@/game/settings';
+import { ResolutionToggle } from './components/ResolutionToggle';
 import { QualityToggle } from './components/QualityToggle';
 import { Hud } from './components/Hud';
 import { OnlinePanel } from './components/OnlinePanel';
@@ -43,6 +44,7 @@ export function App() {
   const [progress, setProgress] = useState({ value: 0, label: 'Preparando la isla' });
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attempt,setAttempt]=useState(0);
   const [isTouch] = useState(() => readDeviceInfo().isTouch);
   const [onlineParams] = useState(() => readOnlineParams(window.location.search, window.location, import.meta.env.VITE_SERVER_URL, loadSavedName()));
   const [device, setDevice] = useState<InputDevice>(() => (readDeviceInfo().isTouch ? 'touch' : 'keyboard'));
@@ -78,10 +80,11 @@ export function App() {
     if (!canvas) return;
     const info = readDeviceInfo();
     // Prioridad: ?q= de la URL > elección guardada del jugador > detección automática.
-    const quality = detectQuality(info, readQualityOverride(window.location.search) ?? loadSavedQuality());
+    const preference=readQualityOverride(window.location.search)??loadSavedQuality();
+    const quality=detectQuality(info,preference);
     let g: Game;
     try {
-      g = new Game(canvas, quality, info.isTouch ? 'touch' : 'keyboard');
+      g = new Game(canvas,quality,info.isTouch?'touch':'keyboard',info.isTouch,!preference);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       return;
@@ -107,7 +110,7 @@ export function App() {
       g.dispose();
       setGame(null);
     };
-  }, []);
+  }, [attempt]);
 
   // Ajustes → juego (perspectiva y sensibilidades). Solo cambian la vista y la entrada.
   useEffect(() => {
@@ -208,7 +211,8 @@ export function App() {
         <SettingsPanel
           settings={settings}
           quality={<QualityToggle events={game.events} initial={game.qualityTier} onChange={(t) => game.setQuality(t)} />}
-          canFullscreen={isTouch && canFullscreen()}
+          resolution={<ResolutionToggle initial={game.resolutionMode} onChange={m=>game.setResolution(m)}/>}
+          canFullscreen={canFullscreen()}
           onChange={updateSettings}
           volume={volume}
           onVolume={(v) => {
@@ -249,7 +253,7 @@ export function App() {
       {ready && game && playing && !settingsOpen && !editingHud && !mapOpen && <InteractPrompt game={game} device={device} />}
       {ready && game && <GraphicsNotice events={game.events} />}
       {ready && isTouch && <OrientationHint />}
-      <LoadingScreen progress={progress.value} label={progress.label} error={error} hidden={ready} />
+      <LoadingScreen progress={progress.value} label={progress.label} error={error} hidden={ready} onRetry={()=>{setError(null);setReady(false);setProgress({value:0,label:'Reintentando gráficos'});setAttempt(n=>n+1);}} />
     </main>
   );
 }

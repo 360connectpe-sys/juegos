@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/game/Game';
 
-const TIER_LABEL = { low: 'calidad baja', normal: 'calidad normal' } as const;
+const TIER_LABEL = {extreme:'calidad extrema',ultra:'calidad ultra baja',low:'calidad baja',normal:'calidad normal'} as const;
 
 /**
  * Contador de FPS. Escribe directamente en el DOM al recibir estadísticas

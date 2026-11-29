@@ -1,5 +1,6 @@
 import {
   ACESFilmicToneMapping,
+  NoToneMapping,
   BufferGeometry,
   BatchedMesh,
   type Camera,
@@ -16,7 +17,11 @@ import {
 import { AdaptiveResolution } from './AdaptiveResolution';
 import { ContextLossMonitor, type ContextStatus } from './ContextLossMonitor';
 import { IsometricCamera } from './IsometricCamera';
-import { PerformanceGovernor, type QualitySettings } from './quality';
+import { PerformanceGovernor, buildQuality, minimalGraphics, type QualitySettings } from './quality';
+import {inspectGraphics,graphicsRequirement,type GraphicsCapabilities} from './GraphicsCapabilities';
+import {loadResolution,saveResolution,resolutionBounds,type ResolutionMode} from './resolution';
+import {SimpleMaterials} from './SimpleMaterials';
+import {GpuTimer} from './GpuTimer';
 
 /**
  * Fase 17: FPS medio y «1 % low» (FPS del 1 % de frames más lentos) de los últimos `count` frames.
@@ -49,6 +54,9 @@ export interface FrameInfo {
   triangles: number;
   /** Frecuencia de pantalla estimada (Hz). */
   refreshHz: number;
+  gpuMs:number|null;
+  screenWidth:number;screenHeight:number;renderWidth:number;renderHeight:number;renderPixels:number;resolutionScale:number;
+  renderer:string;software:boolean;resolutionMode:ResolutionMode;
 }
 
 /**
@@ -59,6 +67,11 @@ export interface FrameInfo {
  */
 export class Engine {
   readonly renderer: WebGLRenderer;
+  readonly capabilities:GraphicsCapabilities;
+  resolutionMode:ResolutionMode=loadResolution();
+  private readonly simpleMaterials=new SimpleMaterials();
+  private gpuTimer:GpuTimer|null=null;
+  private diagnosticsRequested=false;
   /** ¿La GPU admite WEBGL_multi_draw? (BatchedMesh en 1 draw call). Falso en Safari iOS. */
   readonly multiDraw: boolean;
   readonly scene = new Scene();
@@ -100,15 +113,18 @@ export class Engine {
   constructor(
     readonly canvas: HTMLCanvasElement,
     public quality: QualitySettings,
+    recommendSoftware=false,
   ) {
-    this.renderer = new WebGLRenderer({
+    try{this.renderer = new WebGLRenderer({
       canvas,
       antialias: false,
       powerPreference: 'high-performance',
       stencil: false,
-    });
+    });}catch{throw new Error(graphicsRequirement(typeof navigator==='undefined'?'':navigator.userAgent));}
+    this.capabilities=inspectGraphics(this.renderer.getContext() as WebGL2RenderingContext);
+    if(recommendSoftware&&this.capabilities.software)this.quality=quality=buildQuality('extreme',window.devicePixelRatio||1);
     this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMapping = minimalGraphics(quality.tier)?NoToneMapping:ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     // Safari en iOS no expone WEBGL_multi_draw: sin ella three.js dibuja cada instancia de un
     // BatchedMesh con su propia llamada. El juego elige mallas fusionadas/instanciadas en ese caso.
@@ -117,14 +133,16 @@ export class Engine {
     // Las sombras se re-dibujan a mano (cada N frames en móvil).
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.enabled = quality.shadows;
-    this.adaptive = new AdaptiveResolution({ min: quality.minPixelRatio, max: quality.pixelRatio });
+    const bounds=this.resolutionBounds();
+    this.adaptive = new AdaptiveResolution(bounds);
     this.contextMonitor = new ContextLossMonitor(canvas, (s) => this.handleContext(s));
 
     this.iso = new IsometricCamera(1);
     this.activeCamera = this.iso.camera;
-    this.resize(quality.pixelRatio);
+    this.resize(bounds.initial);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
+    window.addEventListener('resize',this.handleResize);
     document.addEventListener('visibilitychange', this.handleVisibility);
     this.timer.connect(document);
   }
@@ -135,9 +153,10 @@ export class Engine {
 
   start(onFrame: (dt: number) => void): void {
     this.onFrame = onFrame;
+    if(this.running)return;
     this.running = true;
     this.timer.reset();
-    this.rafId = requestAnimationFrame(this.tick);
+    if(!document.hidden)this.rafId = requestAnimationFrame(this.tick);
   }
 
   stop(): void {
@@ -158,13 +177,21 @@ export class Engine {
         if (m) (Array.isArray(m) ? m : [m]).forEach((x) => (x.needsUpdate = true));
       });
     }
-    this.resize(this.adaptive.setBounds(q.minPixelRatio, q.pixelRatio));
+    this.renderer.toneMapping=minimalGraphics(q.tier)?NoToneMapping:ACESFilmicToneMapping;
+    this.refreshMaterials();
+    this.applyResolution();
   }
 
+  refreshMaterials():void{this.simpleMaterials.apply(this.scene,minimalGraphics(this.quality.tier));}
+  setDiagnostics(on:boolean):void{this.diagnosticsRequested=on;if(on&&!this.gpuTimer&&!this.contextLost)this.gpuTimer=new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);else if(!on){this.gpuTimer?.dispose();this.gpuTimer=null;}}
+  private resolutionBounds(){return resolutionBounds(this.resolutionMode,this.quality.tier,this.canvas.clientWidth||window.innerWidth,this.canvas.clientHeight||window.innerHeight,window.devicePixelRatio||1,'ontouchstart'in window||navigator.maxTouchPoints>0,this.capabilities.maxDimension);}
+  private applyResolution():void{const b=this.resolutionBounds();this.resize(this.adaptive.setBounds(b.min,b.max,b.initial));}
+  setResolution(mode:ResolutionMode):void{if(this.resolutionMode===mode)return;this.resolutionMode=mode;saveResolution(mode);this.applyResolution();}
   resourceInfo(){const info=this.renderer.info;return {gpuGeometries:info.memory?.geometries??0,gpuTextures:info.memory?.textures??0,gpuPrograms:info.programs?.length??0,bufferResizes:this.drawingBufferResizes};}
   frameInfo(): FrameInfo {
     const info = this.renderer.info.render;
     const st = frameStats(this.frameTimes, this.ftCount);
+    const gl=this.renderer.getContext(),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
     return {
       avgFps: st.avgFps,
       low1Fps: st.low1Fps,
@@ -176,6 +203,8 @@ export class Engine {
       drawCalls: info.calls,
       triangles: info.triangles,
       refreshHz: this.adaptive.refreshHz,
+      gpuMs:this.gpuTimer?.ms??null,screenWidth:this.viewSize.width,screenHeight:this.viewSize.height,renderWidth:w,renderHeight:h,renderPixels:w*h,resolutionScale:w/this.viewSize.width/(window.devicePixelRatio||1),
+      renderer:this.capabilities.renderer,software:this.capabilities.software,resolutionMode:this.resolutionMode,
     };
   }
 
@@ -190,7 +219,7 @@ export class Engine {
     this.fpsFrames++;
     // Fase 17.1: caída grave (frame > 100 ms con la pestaña visible) para el registro de diagnóstico.
     if (dt > 0.1 && dt < 5) this.onDiag?.('drop', `${Math.round(dt * 1000)} ms`);
-    if (dt > 0 && dt < 1) { this.frameTimes[this.ftIdx] = dt; this.ftIdx = (this.ftIdx + 1) % this.frameTimes.length; this.ftCount = Math.min(this.ftCount + 1, this.frameTimes.length); }
+    if (dt > 0 && dt < 5) { this.frameTimes[this.ftIdx] = dt; this.ftIdx = (this.ftIdx + 1) % this.frameTimes.length; this.ftCount = Math.min(this.ftCount + 1, this.frameTimes.length); }
     this.worstAccum = Math.max(this.worstAccum, dt);
 
     // La simulación sigue aunque no haya contexto (la partida en línea no se corta).
@@ -203,7 +232,7 @@ export class Engine {
         this.onDiag?.('resolution', `×${newRatio.toFixed(2)}`);
       }
       if (this.adaptive.windows !== windows) {
-        const verdict = this.governor.feed(this.quality.tier, this.adaptive.lastP90Ms, this.adaptive.targetFps, this.renderer.getPixelRatio(), this.quality.minPixelRatio, this.quality.pixelRatio, this.autoReduced);
+        const verdict = this.governor.feed(this.quality.tier, this.adaptive.lastP90Ms, this.adaptive.targetFps, this.renderer.getPixelRatio(), this.resolutionBounds().min, this.resolutionBounds().max, this.autoReduced);
         if (verdict === 'down') this.onSlowDevice?.();
         else if (verdict === 'up') this.onRecovered?.();
       }
@@ -211,7 +240,9 @@ export class Engine {
         this.renderer.shadowMap.needsUpdate = true;
       }
       this.frameCount++;
+      this.gpuTimer?.begin();
       this.renderer.render(this.scene, this.activeCamera);
+      this.gpuTimer?.end();
     }
     this.cpuAccum += performance.now() - t0;
 
@@ -229,7 +260,10 @@ export class Engine {
 
   private handleContext(s: ContextStatus): void {
     this.adaptive.reset();
+    if(s==='lost')this.gpuTimer?.clear(true);
     if (s === 'restored') {
+      Object.assign(this.capabilities,inspectGraphics(this.renderer.getContext() as WebGL2RenderingContext));
+      if(this.diagnosticsRequested){this.gpuTimer?.dispose();this.gpuTimer=new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);}
       // Three.js ya re-creó su estado; re-aplicamos tamaño y sombras.
       this.renderer.shadowMap.needsUpdate = this.quality.shadows;
       this.resize(undefined,true);
@@ -246,11 +280,18 @@ export class Engine {
   private bufferWidth=0;
   private bufferHeight=0;
   private bufferRatio=0;
+  private displayRatio=0;
+  private readonly handleResize=()=>this.resize();
   drawingBufferResizes=0;
-  private resize(pixelRatio=this.renderer.getPixelRatio(),force=false): void {
+  private resize(pixelRatio?:number,force=false): void {
     const w=this.canvas.clientWidth||window.innerWidth,h=this.canvas.clientHeight||window.innerHeight;
+    if(pixelRatio===undefined){
+      if(!force&&w===this.bufferWidth&&h===this.bufferHeight&&this.displayRatio===(window.devicePixelRatio||1))return;
+      const b=this.resolutionBounds(),height=this.bufferRatio*Math.min(this.bufferWidth,this.bufferHeight);
+      pixelRatio=this.adaptive.setBounds(b.min,b.max,this.resolutionMode==='native'?b.initial:(height/Math.max(1,Math.min(w,h))||b.initial));
+    }
     if(!force&&w===this.bufferWidth&&h===this.bufferHeight&&pixelRatio===this.bufferRatio)return;
-    this.bufferWidth=w;this.bufferHeight=h;this.bufferRatio=pixelRatio;
+    this.bufferWidth=w;this.bufferHeight=h;this.bufferRatio=pixelRatio;this.displayRatio=typeof window==='undefined'?1:window.devicePixelRatio||1;
     this.viewSize.width=w;this.viewSize.height=h;
     // setPixelRatio ya llamaba setSize: hacerlo otra vez reasignaba el canvas y su buffer GPU.
     this.renderer.setDrawingBufferSize(w,h,pixelRatio);this.drawingBufferResizes++;
@@ -263,6 +304,7 @@ export class Engine {
     if (document.hidden) {
       cancelAnimationFrame(this.rafId);
     } else if (this.running) {
+      cancelAnimationFrame(this.rafId);
       this.timer.reset();
       this.adaptive.reset();
       this.rafId = requestAnimationFrame(this.tick);
@@ -272,9 +314,11 @@ export class Engine {
   dispose(): void {
     this.stop();
     this.resizeObserver.disconnect();
+    window.removeEventListener('resize',this.handleResize);
     this.contextMonitor.dispose();
     document.removeEventListener('visibilitychange', this.handleVisibility);
     this.timer.dispose();
+    this.gpuTimer?.dispose();this.gpuTimer=null;this.simpleMaterials.dispose();
     const geometries = new Set<BufferGeometry>();
     const materials = new Set<Material>();
     this.scene.traverse((object) => {

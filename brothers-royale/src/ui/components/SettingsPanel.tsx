@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, DEFAULT_VOLUME, SETTINGS_LIMITS, VOLUME_LIMITS, type 
 interface Props {
   settings: GameSettings;
   quality: ReactNode;
+  resolution?:ReactNode;
   canFullscreen: boolean;
   onChange(s: GameSettings): void;
   onEditHud(): void;
@@ -29,7 +30,7 @@ const MODE_HELP: Record<CameraMode, string> = {
  * Ajustes del jugador. La perspectiva SOLO se elige aquí. Todo se guarda en
  * este dispositivo y se puede restablecer.
  */
-export function SettingsPanel({ settings, quality, canFullscreen, onChange, onEditHud, onResetAll, onFullscreen, onClose, onExit, volume = DEFAULT_VOLUME, onVolume, info }: Props) {
+export function SettingsPanel({ settings, quality, resolution, canFullscreen, onChange, onEditHud, onResetAll, onFullscreen, onClose, onExit, volume = DEFAULT_VOLUME, onVolume, info }: Props) {
   const ids = { look: useId(), aim: useId(), invert: useId(), assist: useId(), pickup: useId(), fov: useId(), aimMode: useId(), feed: useId() };
   const [confirmExit,setConfirmExit]=useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -148,6 +149,7 @@ export function SettingsPanel({ settings, quality, canFullscreen, onChange, onEd
             <span>Calidad gráfica</span>
             {quality}
           </div>
+          {resolution&&<div className="settings__row">{resolution}</div>}
           <div className="settings__buttons">
             <button type="button" className="net__btn net__btn--primary" onClick={onEditHud}>
               Editar HUD

@@ -21,6 +21,11 @@ uniform float uPulse;
 varying vec2 vUv;
 varying float vY;
 void main() {
+  #ifdef BR_SIMPLE_STORM
+  // Misma barrera, geometría, lado y transparencia; sin trigonometría por píxel.
+  gl_FragColor=vec4(0.50,0.20,0.78,0.38*(1.0-vUv.y)*(0.9+0.25*uPulse));
+  return;
+  #endif
   // Franjas verticales que suben despacio + bandas horizontales: se nota el borde sin tapar el combate.
   float around = vUv.x * max(8.0, uRadius * 1.1);
   float streak = 0.5 + 0.5 * sin(around * 6.2831 + vY * 0.35 - uTime * 2.2);
@@ -52,6 +57,7 @@ export class StormView {
     this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = 5;
     this.mesh.matrixAutoUpdate = false;
   }
+  setSimple(simple:boolean):void{const mat=this.mesh.material;if(Boolean(mat.defines.BR_SIMPLE_STORM)===simple)return;mat.defines.BR_SIMPLE_STORM=simple?1:0;if(!simple)delete mat.defines.BR_SIMPLE_STORM;mat.needsUpdate=true;}
   /** `outside` = el jugador seguido recibe daño: la barrera late más fuerte. */
   /**
    * Fase 15.2: se dibuja UNA sola cara (la mitad de fragmentos transparentes): la interior

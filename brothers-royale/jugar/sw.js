@@ -1,5 +1,5 @@
-const RELEASE = {"build":"842de0eb90b4f7e8","protocol":15};
-const PRECACHE = ["./assets/OnlineSession-CwJnXM8X.js","./assets/index-Bg7RlgyT.js","./assets/index-DcEvdeCW.css","./assets/net-l_Ctl5Lz.js","./assets/rapier-BVOi10Q1.js","./assets/react-AMYRZFjK.js","./assets/rolldown-runtime-Dl_DZoUm.js","./assets/three-CdTUo9qN.js","./config.js","./favicon.svg","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png","./icons/mark.svg","./index.html","./manifest.webmanifest","./version.json"];
+const RELEASE = {"build":"7c3a2c82795f7550","protocol":15};
+const PRECACHE = ["./assets/OnlineSession-Ck5BM7v9.js","./assets/index-CQ2qR6-e.css","./assets/index-Cv9FORVK.js","./assets/net-l_Ctl5Lz.js","./assets/rapier-BVOi10Q1.js","./assets/react-AMYRZFjK.js","./assets/rolldown-runtime-Dl_DZoUm.js","./assets/three-BP8cRWsJ.js","./config.js","./favicon.svg","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png","./icons/mark.svg","./index.html","./manifest.webmanifest","./version.json"];
 /* RELEASE y PRECACHE los genera el build. Ámbito y cachés exclusivos de esta instalación. */
 const SCOPE = self.registration.scope;
 const PREFIX = 'brothers-royale-pwa:' + SCOPE + ':';

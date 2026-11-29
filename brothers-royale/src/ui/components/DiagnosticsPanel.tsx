@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Game } from '@/game/Game';
+import {RESOLUTION_LABEL} from '@/engine/resolution';
 import { QUALITY_LABEL } from '@/engine/quality';
 import { PROTOCOL_VERSION } from '@shared/protocol';
 import { RUNNING_BUILD } from './PwaUpdate';
@@ -34,16 +35,18 @@ export function DiagnosticsPanel({ game }: { game: Game }) {
     try { await navigator.clipboard.writeText(text); setCopied('Informe copiado'); }
     catch {
       // Sin portapapeles (p. ej. sin permiso): se descarga como archivo de texto.
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = 'brothers-royale-diagnostico.txt'; a.click(); setCopied('Informe descargado');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = 'brothers-royale-diagnostico.txt'; a.click(); const url=a.href; window.setTimeout(()=>URL.revokeObjectURL(url),1000); setCopied('Informe descargado');
     }
     window.setTimeout(() => setCopied(''), 2000);
   };
   return (
     <div className="diag" aria-label="Diagnóstico de rendimiento">
       <span>{Math.round(d.fps)} FPS · media {Math.round(d.avgFps)} · 1 % low {Math.round(d.low1Fps)}</span>
-      <span>Frame {d.frameMs.toFixed(1)} ms (peor {d.worstMs.toFixed(0)}) · CPU {d.cpuMs.toFixed(1)} ms · GPU n/d</span>
+      <span>Frame {d.frameMs.toFixed(1)} ms (peor {d.worstMs.toFixed(0)}) · CPU {d.cpuMs.toFixed(1)} ms · GPU {d.gpuMs==null?'n/d':`${d.gpuMs.toFixed(1)} ms`}</span>
       <span>{d.drawCalls} draw calls · {(d.triangles / 1000).toFixed(1)} k triáng.</span>
-      <span>Pixel ratio {d.pixelRatio.toFixed(2)}</span>
+      <span>Viewport {d.screenWidth}×{d.screenHeight} CSS (@{window.devicePixelRatio||1}) · 3D {d.renderWidth}×{d.renderHeight} · {d.renderPixels?.toLocaleString()} píxeles</span>
+      <span>Escala nativa {Math.round((d.resolutionScale??0)*100)} % · DPR 3D {d.pixelRatio.toFixed(2)} · {RESOLUTION_LABEL[d.resolutionMode]??'Automática'}</span>
+      <span>Renderizador: {d.renderer??'No disponible'}{d.software?' · software (recomendado Extremo)':''}</span>
       <span>Personajes animados {d.animated}/{d.remotes} · zombis dibujados {d.zombies}</span>
       <span>Calidad {QUALITY_LABEL[d.selected]} → efectiva {QUALITY_LABEL[d.effective]}{d.automatic ? ' (auto)' : ''}</span>
       <span>Objetos {d.pickups} · colliders {d.colliders} · efectos {d.fx} · voces {d.voices} · suministros {d.supplies}</span>

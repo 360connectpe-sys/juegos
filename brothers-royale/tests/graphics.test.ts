@@ -16,7 +16,7 @@ import type { PlayerState } from '@shared/types';
 const RENDER_ONLY = new Set<keyof QualitySettings>(['tier', 'pixelRatio', 'minPixelRatio', 'antialias', 'shadows', 'shadowMapSize', 'shadowUpdateInterval', 'blobShadows']);
 
 describe('calidades Baja y Normal', () => {
-  it('solo existen dos niveles; los nombres antiguos son alias de Normal', () => {
+  it('conserva Baja, Normal y los alias antiguos', () => {
     expect(normalizeTier('medium')).toBe('normal');
     expect(normalizeTier('high')).toBe('normal');
     expect(buildQuality('high', 2, false).tier).toBe('normal');

@@ -26,7 +26,9 @@ describe('calidad', () => {
   });
   it('lee ?q= de la URL', () => {
     expect(readQualityOverride('?q=low')).toBe('low');
-    expect(readQualityOverride('?q=ultra')).toBeNull();
+    expect(readQualityOverride('?q=ultra')).toBe('ultra');
+    expect(readQualityOverride('?q=extreme')).toBe('extreme');
+    expect(readQualityOverride('?q=desconocida')).toBeNull();
   });
 });
 
