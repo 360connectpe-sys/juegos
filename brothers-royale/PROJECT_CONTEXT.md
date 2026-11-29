@@ -2,10 +2,55 @@
 
 Este documento basta para continuar el trabajo en una sesión nueva sin el historial anterior.
 Léelo junto con `CLAUDE.md` (reglas permanentes) y `PROJECT.md` (bitácora detallada por fase).
-Estado: fase 16 publicada (def42f0 / d900b25, v13, build eb50795440e698c7); fase 17 preparada en ramas independientes, sin publicar (v14).
+Estado: fase 17 publicada (9c159f2 / 2c88f40, v14, build 6a2a859fdf464d22); fase 17.1 preparada en ramas independientes, sin publicar (v15).
 
 
-## Fase 17 — movilidad, combate, animaciones y rendimiento (preparada, SIN publicar)
+## Fase 17.1 — correcciones críticas, equilibrio, mapa y lobby (preparada, SIN publicar)
+
+Base `9c159f2` (fase 17 publicada, v14). Ramas: `brothers-royale-phase-17.1-ready` y
+`brothers-royale-phase-17.1-beta-ready`. **Protocolo v15**.
+- **Caída de FPS (A1)**: reproducciones dirigidas en Chromium: 95 aperturas de suministro en 216 s
+  offline y 5,5 min en línea (2 clientes, CPU ×4) más una pausa forzada de 1,5 s. **No se reprodujo
+  una acumulación**: CPU por frame, memoria, programas, geometrías, colliders y DOM estables. No hay
+  WebKit en el entorno; la causa en el iPhone **no está confirmada**. Lo encontrado y corregido:
+  (1) la reconciliación re-simulaba ~13 entradas en CADA corrección aunque la diferencia fuera 0 → ahora
+  se compara con lo predicho para esa entrada (`sameCharacterState`) y se omite (623 de 865 en tierra);
+  (2) cada sonido creaba 5-8 nodos de Web Audio (~25 nodos/s corriendo; Safari los libera mal) → canales
+  reutilizables, 1-2 fuentes por sonido (117 sonidos → 162 nodos); (3) los objetos del suelo crecían sin
+  tope (221 > capacidad 192 de PickupView: los sobrantes eran invisibles) → agrupación de munición/madera
+  cercana y capacidad 256. Para confirmar en el dispositivo: **registro de diagnóstico** (abajo).
+- **Objetos atrapados (A2)**: `PhysicsWorld.itemSpot` (suelo a la altura del origen ±0,6 m, hueco libre
+  de paredes/muebles/construcciones, visible desde el origen; anillos de 0,45-1,4 m) en `MatchState.addPickup`
+  para cofres, suministros, zombis, jugadores y objetos soltados; `relocateStuck` cada 5 s.
+- **Actualización (A3)**: `/health` se consulta en el lobby (cada 2 min) y antes de entrar; con servidor
+  más nuevo se fuerza la búsqueda de la actualización, con progreso (buscar → descargar → lista →
+  aplicar), aplicación automática en el lobby (una vez por build) y botón manual. Información: cliente y servidor.
+- **Combate**: cabeza (esfera 1,51-1,99 m) separada del cuerpo (cápsula hasta 1,56 m, radio 0,42 m sin
+  cambios); ×1,2 en todas las armas (francotirador 65/78), tope 78, primer impacto del rayo (sin dobles).
+  Marcador confirmado: blanco cuerpo, amarillo cabeza, rojo eliminación; sin números flotantes.
+- **Munición +50 %**: cofres 68-135 / 45-90 / 15-29, zombis 35-68, suministros; topes 360 / 270 / 45.
+  **Suministros**: siempre arma rara/épica + munición compatible + botiquín + munición común + 30-50 madera.
+- **Recarga automática** al vaciar el cargador (sin reserva: «Sin munición»). **Recogida automática** de
+  munición, madera y botiquines (apila o hueco libre; nunca armas, nunca reemplaza ni consume).
+- **Apuntado**: sin x4 (francotirador x2 fija); mantener o tocar para apuntar; sensibilidad de mira x2;
+  FOV horizontal 60-100° (conversión al vertical según aspecto; isométrica intacta).
+- **Construcción**: 50 de madera por árbol (reparto exacto), piezas de 100 HP (antes 150). **Agachado
+  inteligente**: correr (flanco, moviéndose) o saltar levanta si cabe y salta en el mismo tick.
+- **Mapa**: 9 casas (las mismas) en 8 anclas equilibradas + hueco mayor; cofres exteriores repartidos por
+  distancia máxima; explanada sin árboles al sur del pueblo; zombis rodean la casa hasta la fachada de la puerta.
+- **Lobby**: JUGAR (pública), Crear/Entrar, práctica, personalización, estado del servidor, ajustes y versión;
+  azul oscuro/negro/naranja. **Códigos de 6 dígitos** (crypto, ceros iniciales, teclado numérico, pegar,
+  reintento si existe, compartir). Ventanas acotadas al área segura con acciones siempre visibles.
+  **Historial de bajas** opcional (desactivado, máx. 3, 5 s).
+- **Diagnóstico**: registro local de 5 min (1 Hz) con objetos, colliders, efectos, voces, suministros,
+  caídas >100 ms, cambios de resolución/calidad, cofres y suministros abiertos; «Copiar informe».
+- Validación: 516 pruebas OK (+ `tests/phase171.test.ts`), prueba en línea local v15 (código 123456,
+  deslizamiento autoritativo), capturas del lobby y del mapa antes/después. Sin pruebas en iPhone.
+- `jugar/` = build **`3acf551b87b74cb6`** (v15). Publicar con autorización y 0 salas: push de
+  `brothers-royale-phase-17.1-ready` a `brothers-royale-phase-3.1`, esperar `/health` con `protocol: 15`,
+  luego `brothers-royale-phase-17.1-beta-ready` a `brothers-royale-beta-pages`.
+
+## Fase 17 — movilidad, combate, animaciones y rendimiento (PUBLICADA: 9c159f2 / 2c88f40)
 
 Base `def42f0` (fase 16 publicada, v13). Ramas: `brothers-royale-phase-17-ready` (desarrollo) y
 `brothers-royale-phase-17-beta-ready` (beta). **Protocolo v14** (locomociones `slide`/`vault` en los 3 bits del

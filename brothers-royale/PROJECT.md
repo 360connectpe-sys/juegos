@@ -1,6 +1,11 @@
 # BROTHERS ROYALE — Estado del proyecto
 
-## Fase 17 (preparada, protocolo v14)
+## Fase 17.1 (preparada, protocolo v15)
+Correcciones críticas (reconciliación, audio, objetos accesibles, actualización por protocolo), cabeza ×1,2,
+munición +50 %, suministros completos, recargas y recogida automáticas, mapa redistribuido, lobby nuevo,
+códigos de 6 dígitos y registro de diagnóstico. Detalle en `PROJECT_CONTEXT.md`. 516 pruebas.
+
+## Fase 17 (publicada, protocolo v14)
 Deslizamiento, superación de obstáculos, indicador de daño, asistencia de apuntado, mochila (mover/soltar),
 recogida automática, audio posicional ampliado, recargas, aterrizajes, cofres, impactos por material y
 diagnóstico ampliado. Detalle en `PROJECT_CONTEXT.md` (sección Fase 17). 507 pruebas.
