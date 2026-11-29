@@ -63,7 +63,7 @@ it('ocho clientes pasan por lobby, cambio de anfitrión, reconexión, final y re
   for(const p of w.players.values())if(p.id!==winner)w.combat.exclude(p.id);
   w.round.after(0,w.tick);await until(()=>cs.every(c=>c.battle?.phase==='finished'));
   const result=w.round.snapshot().result!;
-  expect(result.winners).toEqual([winner]);expect(result.scores.find(p=>p.id===winner)).toMatchObject({position:1,accuracy:40,woodCollected:30,structuresBuilt:1});
+  expect(result.winners).toEqual([winner]);expect(result.scores.find(p=>p.id===winner)).toMatchObject({position:1,accuracy:40,woodCollected:50,structuresBuilt:1});
   expect(result.scores.find(p=>p.id===cs[3]!.sdk.sessionId)?.eliminations).toBe(0);
   await wait(150);expect(w.round.phase).toBe('finished');
   cs[2]!.sdk.send('rematch',{});await until(()=>w.round.phase==='waiting');
@@ -74,7 +74,7 @@ it('ocho clientes pasan por lobby, cambio de anfitrión, reconexión, final y re
   cs[1]!.sdk.send('start',{});await until(()=>w.round.phase==='countdown');for(let i=0;i<301;i++)w.step();
   await until(()=>cs.every(c=>c.battle?.round===2&&c.battle.phase==='running'));
   expect(w.round.history).toHaveLength(1);expect(w.combat.lives(host)).toBe(3);expect(w.building.state.wood.get(winner)).toBe(0);
-  expect(w.round.history[0]!.scores.find(p=>p.id===winner)?.woodCollected).toBe(30);
+  expect(w.round.history[0]!.scores.find(p=>p.id===winner)?.woodCollected).toBe(50);
  }finally{await Promise.all(cs.map(c=>c.sdk.leave(true)));}
 },20000);
 it('privadas exigen código incluso por roomId; la búsqueda pública no entra en una privada',async()=>{

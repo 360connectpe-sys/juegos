@@ -51,7 +51,7 @@ it('ocho jugadores recolectan, construyen, disparan y destruyen, y reconectan co
       }
     };
     await run(145);
-    for (const c of clients) expect(world.building.state.wood.get(c.sdk.sessionId)).toBe(30);
+    for (const c of clients) expect(world.building.state.wood.get(c.sdk.sessionId)).toBe(50); // fase 17.1: 50 por árbol
     expect(world.building.state.trees.slice(0,8)).toEqual(Array(8).fill(0));
     const placed: BuildRequest[] = [];
     for (let i = 0; i < 8; i++) {
@@ -70,11 +70,11 @@ it('ocho jugadores recolectan, construyen, disparan y destruyen, y reconectan co
     clients.forEach((c, i) => c.sdk.send('build', placed[i]!));
     for (let tick = 0; tick < 100 && world.building.state.pieces.size !== 8; tick++) await wait(10);
     expect(world.building.state.pieces.size).toBe(8);
-    for (const c of clients) expect(world.building.state.wood.get(c.sdk.sessionId)).toBe(20);
+    for (const c of clients) expect(world.building.state.wood.get(c.sdk.sessionId)).toBe(40); // 50 por árbol − 10 de la pared
     // Campos añadidos por el cliente no editan ni regalan madera.
     clients[0]!.sdk.send('build',{ ...placed[0], wood:999, hp:999, id:1, owner:'otro' });
     await wait(80);
-    expect(world.building.state.wood.get(clients[0]!.sdk.sessionId)).toBe(20);
+    expect(world.building.state.wood.get(clients[0]!.sdk.sessionId)).toBe(40);
     const reconnecting = clients[7]!;
     let recovered = false;
     reconnecting.sdk.onReconnect(() => { recovered = true; reconnecting.sdk.send('ready'); });
@@ -83,7 +83,7 @@ it('ocho jugadores recolectan, construyen, disparan y destruyen, y reconectan co
     expect(recovered).toBe(true);
     expect(world.players.get(reconnecting.sdk.sessionId)?.connected).toBe(true);
     await wait(100);
-    expect(world.building.state.wood.get(reconnecting.sdk.sessionId)).toBe(20);
+    expect(world.building.state.wood.get(reconnecting.sdk.sessionId)).toBe(40);
     for(const c of clients)world.giveBenchLoadout(c.sdk.sessionId,0);
     await run(170, i => Math.atan2((placed[i]!.kind==='floor'?0.1:placed[i]!.kind==='roof'?0.9:1.5)-1.4,5));
     expect(world.building.state.pieces.size).toBe(0);

@@ -32,7 +32,7 @@ export function sameCharacterState(p: CharacterSnapshot, a: CharacterSnapshot): 
     && near(pm.vx, am.vx, V) && near(pm.vy, am.vy, V) && near(pm.vz, am.vz, V) && near(pm.yaw, am.yaw, 1e-3)
     && pm.grounded === am.grounded && !!pm.crouched === !!am.crouched && pm.jumpHeld === am.jumpHeld
     && near(pm.coyote, am.coyote, T) && near(pm.jumpBuffer, am.jumpBuffer, T)
-    && near(pm.slide, am.slide, T) && near(pm.slideCd, am.slideCd, T) && !!pm.crouchHeld === !!am.crouchHeld && !!pm.crouchLock === !!am.crouchLock
+    && near(pm.slide, am.slide, T) && near(pm.slideCd, am.slideCd, T) && !!pm.crouchHeld === !!am.crouchHeld && !!pm.crouchLock === !!am.crouchLock && !!pm.sprintHeld === !!am.sprintHeld
     && near(pm.vault, am.vault, T) && near(pm.vaultLeft, am.vaultLeft, P)
     && !!pf.frozen === !!af.frozen && pf.air === af.air && pf.canJump === af.canJump && pf.canSprint === af.canSprint
     && pf.speedMultiplier === af.speedMultiplier && pf.faceMovement === af.faceMovement

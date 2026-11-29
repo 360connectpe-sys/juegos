@@ -59,7 +59,7 @@ it('las estadísticas cuentan solo madera y construcciones autoritativas y conse
  fight.log.of('a').rangedShots=10;fight.log.of('a').accurateShots=4;fight.log.of('a').eliminations=1;
  round.elapsed=ROUND_SECONDS;round.before(1/30);
  const a=round.snapshot().result!.scores.find(p=>p.id==='a')!;
- expect(a).toMatchObject({woodCollected:30,structuresBuilt:1,accuracy:40,survivalSeconds:ROUND_SECONDS,position:1});
+ expect(a).toMatchObject({woodCollected:50,structuresBuilt:1,accuracy:40,survivalSeconds:ROUND_SECONDS,position:1});
  expect(round.snapshot().result!.winners).toEqual(['a']);
 });
 

@@ -77,6 +77,8 @@ export interface MotorState {
   /** Bit CROUCH del tick anterior (flanco) y bloqueo hasta soltarlo (tras deslizar y volver a correr). */
   crouchHeld?: boolean;
   crouchLock?: boolean;
+  /** Fase 17.1: bit SPRINT del tick anterior (correr agachado = levantarse en el flanco). */
+  sprintHeld?: boolean;
   /** Fase 17: superación de obstáculo en curso (todo plano y serializable para la reconciliación). */
   vault?: number;
   vaultTop?: number;
@@ -99,6 +101,7 @@ export const initialMotorState = (yaw = 0): MotorState => ({
   slideCd: 0,
   crouchHeld: false,
   crouchLock: false,
+  sprintHeld: false,
   vault: 0,
   vaultTop: 0,
   vaultDx: 0,

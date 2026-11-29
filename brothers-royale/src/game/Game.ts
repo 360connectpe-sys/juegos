@@ -941,7 +941,8 @@ export class Game {
       cameras.crouched = followed.isCrouched;
       // Fase 17: al terminar un deslizamiento corriendo, el agachado conmutado se apaga.
       const loco = avatar.currentLocomotion;
-      if (this.prevLocalLoco === 'slide' && loco !== 'slide' && loco !== 'crouch') this.input.releaseCrouch();
+      // Fase 17.1: también al levantarse del agachado para correr o saltar.
+      if ((this.prevLocalLoco === 'slide' || this.prevLocalLoco === 'crouch') && (loco === 'run' || loco === 'walk' || loco === 'idle' || loco === 'jump')) this.input.releaseCrouch();
       this.prevLocalLoco = loco;
       cameras.update(p, followed.velocity.x, followed.velocity.z, dt);
       this.engine.activeCamera = cameras.camera;

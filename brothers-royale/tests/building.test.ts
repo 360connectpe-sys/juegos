@@ -47,7 +47,7 @@ describe('madera y construcciones autoritativas', () => {
     const s = pure();s.wood.set('a', 0);s.addPlayer('b');
     for (let i = 0; i < 20; i++) s.hitTree(i % 2 ? 'a' : 'b', 0, 15, true);
     expect(s.trees[0]).toBe(0);
-    expect(s.wood.get('a')! + s.wood.get('b')!).toBe(30);
+    expect(s.wood.get('a')! + s.wood.get('b')!).toBe(BUILD.woodPerTree); // fase 17.1: 50
     expect(s.hitTree('a', 0, 15, true)).toBe(false);
   });
   it('las balas dañan pero no conceden madera', () => {
@@ -179,7 +179,8 @@ describe('colisiones de construcción reales', () => {
       expect(world.building.state.pieces.size).toBe(0);
       expect(world.combat.hp('b')).toBeLessThan(100);
       expect(world.building.state.place('a', { ...wall, z: 12 }, a.body.state.position)).toBe(true);
-      for (let hit = 0; hit < 10; hit++) expect(world.building.damageRay('a', { x: 0, y: 1.4, z: 14.5 }, { x: 0, y: 0, z: -1 }, 1.9, 15, true)).toBe(true);
+      // Fase 17.1: 100 HP → 7 hachazos de 15.
+      for (let hit = 0; hit < Math.ceil(BUILD.hp / 15); hit++) expect(world.building.damageRay('a', { x: 0, y: 1.4, z: 14.5 }, { x: 0, y: 0, z: -1 }, 1.9, 15, true)).toBe(true);
       expect(world.building.state.pieces.size).toBe(0);
       expect(world.building.state.wood.get('a')).toBe(10);
     } finally { world.dispose(); }
@@ -193,7 +194,7 @@ describe('colisiones de construcción reales', () => {
       p.body.teleport({ x: tree.x, y: tree.y, z: tree.z + 1 });
       for (let i = 1; i <= 150; i++) { world.queueInput(p.id, { ...emptyInput(i), buttons: Buttons.FIRE, aimYaw: Math.PI });world.step(); }
       expect(world.building.state.trees[0]).toBe(0);
-      expect(world.building.state.wood.get(p.id)).toBe(30);
+      expect(world.building.state.wood.get(p.id)).toBe(BUILD.woodPerTree);
       const before = world.building.state.wood.get(p.id);
       for (let i = 151; i <= 180; i++) {world.queueInput(p.id, { ...emptyInput(i), buttons: Buttons.FIRE, aimYaw: Math.PI });world.step();}
       expect(world.building.state.wood.get(p.id)).toBe(before);

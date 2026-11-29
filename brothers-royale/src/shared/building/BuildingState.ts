@@ -1,7 +1,7 @@
 import type { Vec3 } from '../types';
 import type { PrefabDef, BoxPart, PlacedPrefab } from '../world/prefab';
 
-export const BUILD = { size: 3, cost: 10, hp: 150, treeHp: 90, woodPerHit: 5, woodPerTree: 30, woodCap: 999, maxPieces: 128, perPlayer: 32, range: 6, height: 15 } as const;
+export const BUILD = { size: 3, cost: 10, hp: 100, treeHp: 90, woodPerHit: 5, woodPerTree: 50, woodCap: 999, maxPieces: 128, perPlayer: 32, range: 6, height: 15 } as const;
 export const BUILD_KINDS = ['wall', 'floor', 'ramp', 'roof'] as const;
 export type BuildKind = typeof BUILD_KINDS[number];
 export interface BuildRequest {

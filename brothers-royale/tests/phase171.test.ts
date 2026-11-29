@@ -105,3 +105,44 @@ describe('fase 17.1 B: cabeza ×1,2, recarga automática y FOV', () => {
     expect(verticalFov(100, 2.16)).toBeLessThan(verticalFov(100, 16 / 9));
   });
 });
+
+import { CharacterBody } from '@/physics/CharacterBody';
+import { emptyInput, type PlayerInput } from '@shared/types';
+describe('fase 17.1 C: agachado inteligente', () => {
+  async function arena(beam = false) {
+    const ph = new PhysicsWorld(await loadRapier());
+    ph.addStatic({ kind: 'box', center: { x: 0, y: -0.5, z: 0 }, halfExtents: { x: 30, y: 0.5, z: 30 }, rotation: ROT, layer: 'world' });
+    if (beam) ph.addStatic({ kind: 'box', center: { x: 0, y: 1.95, z: 0 }, halfExtents: { x: 30, y: 0.5, z: 30 }, rotation: ROT, layer: 'structure' });
+    ph.step();
+    const b = new CharacterBody(ph, 'c', 'C', { x: 0, y: 0.1, z: 0 });
+    let seq = 0;
+    const run = (i: Partial<PlayerInput>, n: number) => { for (let k = 0; k < n; k++) { b.step({ ...emptyInput(++seq), ...i }); ph.step(); } return b.state; };
+    run({}, 15);
+    return { ph, b, run };
+  }
+  it('agachado + correr (moviéndose) → se levanta y corre; con CROUCH aún pulsado no vuelve a agacharse', async () => {
+    const { ph, b, run } = await arena();
+    run({ buttons: Buttons.CROUCH }, 10);
+    expect(b.crouched).toBe(true);
+    let s = run({ moveZ: 1, buttons: Buttons.CROUCH | Buttons.SPRINT }, 20);
+    expect(b.crouched).toBe(false);
+    expect(s.locomotion).toBe('run');
+    s = run({ moveZ: 1 }, 3); run({ moveZ: 1, buttons: Buttons.CROUCH }, 3);
+    expect(b.crouched).toBe(true); // soltar y volver a pulsar sí agacha
+    ph.dispose();
+  });
+  it('agachado + saltar → salta en el mismo toque; bajo un techo bajo sigue agachado', async () => {
+    const a = await arena();
+    a.run({ buttons: Buttons.CROUCH }, 10);
+    const s = a.run({ buttons: Buttons.CROUCH | Buttons.JUMP }, 4);
+    expect(a.b.crouched).toBe(false);
+    expect(s.position.y).toBeGreaterThan(0.2);
+    a.ph.dispose();
+    const low = await arena(true);
+    low.run({ buttons: Buttons.CROUCH }, 10);
+    low.run({ moveZ: 1, buttons: Buttons.CROUCH | Buttons.SPRINT }, 5);
+    low.run({ buttons: Buttons.CROUCH | Buttons.JUMP }, 5);
+    expect(low.b.crouched).toBe(true); // postura segura
+    low.ph.dispose();
+  });
+});

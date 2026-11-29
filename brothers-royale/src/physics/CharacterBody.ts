@@ -120,9 +120,21 @@ export class CharacterBody {
     m.crouchHeld = crouchBit;
     if (!crouchBit) m.crouchLock = false;
     m.slideCd = Math.max(0, (m.slideCd ?? 0) - dt);
-    const wantCrouch = crouchBit && !m.crouchLock;
     const sliding = (m.slide ?? 0) > 0;
     const vaulting = (m.vault ?? 0) > 0;
+    // Fase 17.1: agachado inteligente. Pulsar correr (moviéndose) o saltar se levanta solo si cabe
+    // de pie (si no, sigue agachado: postura segura) y el CROUCH mantenido queda bloqueado hasta
+    // soltarlo. El salto se ejecuta en ese mismo tick (sin segunda pulsación).
+    const sprintBit = hasButton(input.buttons, Buttons.SPRINT);
+    const sprintEdge = sprintBit && !m.sprintHeld;
+    m.sprintHeld = sprintBit;
+    const moving = Math.hypot(input.moveX, input.moveZ) > 0.2;
+    const jumpEdgeNow = hasButton(input.buttons, Buttons.JUMP) && !m.jumpHeld;
+    if (m.crouched && !sliding && !vaulting && ((sprintEdge && moving) || jumpEdgeNow) && this.canStand()) {
+      m.crouched = false; this.applyShape();
+      if (crouchBit) m.crouchLock = true;
+    }
+    const wantCrouch = crouchBit && !m.crouchLock;
     if (!sliding && !vaulting && crouchEdge && !m.crouched && m.grounded && !this.modifiers.frozen
       && this.modifiers.canSprint && (m.slideCd ?? 0) <= 0 && Math.hypot(m.vx, m.vz) >= SLIDE.minSpeed - 0.05) {
       m.slide = SLIDE.duration; m.crouched = true; this.applyShape();
